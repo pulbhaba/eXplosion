@@ -2,6 +2,7 @@ package com.akbo.auth.api.config;
 
 import static org.springframework.security.config.Customizer.withDefaults;
 import static org.springframework.security.crypto.factory.PasswordEncoderFactories.createDelegatingPasswordEncoder;
+import com.akbo.auth.api.oauth.AccountNameClaim;
 import com.akbo.auth.api.service.UserService;
 import com.akbo.auth.api.service.impl.FederatedIdentityOAuth2UserService;
 import lombok.RequiredArgsConstructor;
@@ -211,10 +212,12 @@ public class BasicAuthWebSecurityConfiguration {
     }
 
     /**
-     * Adds the same {@code roles} claim the password grant issues to tokens built by the framework
-     * (authorization-code and refresh-token grants). Roles are read from the database at issue time
-     * rather than from the principal stored at login, so a role change takes effect on the next
-     * refresh. An account that no longer exists or can no longer sign in is refused a new token.
+     * Adds the same {@code roles} and {@code name} claims the password grant issues to tokens built
+     * by the framework (authorization-code and refresh-token grants). Both are read from the
+     * database at issue time rather than from the principal stored at login, so a role or display
+     * name change takes effect on the next refresh. An account that no longer exists or can no
+     * longer sign in is refused a new token. Client-credentials tokens carry the client's own
+     * authorities and no {@code name}.
      */
     @Bean
     public OAuth2TokenCustomizer<JwtEncodingContext> rolesClaimCustomizer(
@@ -223,11 +226,17 @@ public class BasicAuthWebSecurityConfiguration {
             if (!OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())) {
                 return;
             }
-            final Collection<? extends GrantedAuthority> authorities =
-                    AuthorizationGrantType.CLIENT_CREDENTIALS.equals(
-                                    context.getAuthorizationGrantType())
-                            ? context.getPrincipal().getAuthorities()
-                            : currentAuthorities(userService, context.getPrincipal().getName());
+            final Collection<? extends GrantedAuthority> authorities;
+            if (AuthorizationGrantType.CLIENT_CREDENTIALS.equals(
+                    context.getAuthorizationGrantType())) {
+                authorities = context.getPrincipal().getAuthorities();
+            } else {
+                final String username = context.getPrincipal().getName();
+                final UserDetails account = currentAccount(userService, username);
+                authorities = account.getAuthorities();
+                context.getClaims()
+                        .claim(AccountNameClaim.CLAIM, AccountNameClaim.of(account, username));
+            }
             // A mutable list: the persisted claims are deserialised with a restricted allowlist
             context.getClaims()
                     .claim(
@@ -239,7 +248,7 @@ public class BasicAuthWebSecurityConfiguration {
         };
     }
 
-    private static Collection<? extends GrantedAuthority> currentAuthorities(
+    private static UserDetails currentAccount(
             final UserService userService, final String username) {
         final UserDetails account;
         try {
@@ -255,7 +264,7 @@ public class BasicAuthWebSecurityConfiguration {
             throw new OAuth2AuthenticationException(
                     new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT));
         }
-        return account.getAuthorities();
+        return account;
     }
 
     @Bean

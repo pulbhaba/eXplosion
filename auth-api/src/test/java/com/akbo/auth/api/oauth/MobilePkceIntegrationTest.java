@@ -138,6 +138,8 @@ class MobilePkceIntegrationTest {
         assertThat(tokens.get("refresh_token"), notNullValue());
         var jwt = jwtDecoder.decode((String) tokens.get("access_token"));
         assertThat(jwt.getClaimAsStringList("roles"), hasItem("ROLE_USER"));
+        // No display name is set, so the name claim falls back to the username
+        assertThat(jwt.getClaimAsString("name"), equalTo("mobileuser"));
     }
 
     @Test

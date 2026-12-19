@@ -1,5 +1,6 @@
 package com.akbo.auth.api.oauth.password;
 
+import com.akbo.auth.api.oauth.AccountNameClaim;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -107,6 +108,10 @@ public class OAuth2PasswordAuthenticationProvider implements AuthenticationProvi
                         .claim(OAuth2ParameterNames.SCOPE, scopeValue)
                         .claim("client_id", registeredClient.getClientId())
                         .claim("roles", roles)
+                        // The principal is the account just loaded from the database
+                        .claim(
+                                AccountNameClaim.CLAIM,
+                                AccountNameClaim.of(userAuth.getPrincipal(), userAuth.getName()))
                         .id(UUID.randomUUID().toString())
                         .build();
 

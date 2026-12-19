@@ -13,6 +13,7 @@ public class AdminUserDto {
     private String firstName;
     private String lastName;
     private String emailAddress;
+    private String displayName;
 
     /** The roles the account holds, in a stable order. */
     private List<Role> roles;

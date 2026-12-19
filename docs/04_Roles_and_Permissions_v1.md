@@ -41,7 +41,7 @@ and cannot be requested.
 | `/admin/**` | Requires `ROLE_ADMIN`. No other role or scope grants access. |
 | `/user/**` | Any authenticated user account, whatever its roles. |
 | `GET /user/{username}` | The account itself or a `ROLE_ADMIN`. Any other caller receives `403`, whether or not the account exists. |
-| `/user/role-requests`, `/user/role-requests/me`, `/user/logout` | Act on the authenticated account only. |
+| `/user/me`, `/user/me/password`, `/user/role-requests`, `/user/role-requests/me`, `/user/logout` | Act on the authenticated account only. |
 
 `/admin/**` and `/user/**` form a stateless JSON API that accepts **bearer access tokens only**. HTTP Basic
 credentials and the hosted-login session cookie do not authorise these paths (`401`), so credentials a browser
@@ -50,9 +50,73 @@ exist only for the OAuth2 authorization-code flow.
 
 `/user/**` acts on user accounts. A token whose subject is a registered OAuth client (for example one issued by the
 `client_credentials` grant) is not an account and receives `403`, even if an account shares the client's id.
-Registration rejects usernames equal to a registered client id (`400`).
+Registration rejects usernames equal to a registered client id and the reserved username `me` (`400`).
 
 Account records never include the password or its hash, and error responses never include a stack trace.
+
+## Account self-service
+
+Every signed-in user account, whatever its roles, manages its own profile and password under `/user/me`. Bearer
+access token only; client-credentials tokens receive `403`. Errors use the common error body.
+
+### Account shape (`AccountDto`)
+
+```json
+{
+  "id": 100004,
+  "username": "reader01",
+  "firstName": "Reader",
+  "lastName": "One",
+  "emailAddress": "reader01@example.com",
+  "displayName": "Night Owl",
+  "roles": ["ROLE_EDITOR", "ROLE_USER"],
+  "createdTime": "2026-12-20T10:15:30.123456"
+}
+```
+
+`roles` is sorted by name. `firstName`, `lastName`, `emailAddress` and `displayName` are `null` when unset. The
+password and its hash are never included.
+
+### Display name
+
+The display name (pen name) is the account's public name: it is issued as the access token's `name` claim (see
+`05_JWT_Token_Generation_v1.md`) and shown, for example, as a novel's author. It is optional and not unique. The
+value is trimmed; a blank value means unset. When set it is 1–50 characters (Unicode code points) and must not
+contain control characters or line/paragraph separators.
+
+### GET `/user/me`
+
+Returns the caller's `AccountDto`. `404 Not Found` if the account behind the token no longer exists.
+
+### PATCH `/user/me`
+
+Partial update of `displayName`, `firstName`, `lastName` and `emailAddress`; returns the updated `AccountDto`.
+
+- A field left out is unchanged. `displayName`, `firstName` and `lastName` sent as `null` or blank are cleared.
+- Values are trimmed. `firstName` and `lastName` are at most 100 characters without control characters.
+- `emailAddress` cannot be cleared; it must look like an address (`local@domain`, no spaces, at most 254
+  characters).
+- `400 Bad Request` for any invalid value or for any other field, such as `username`, `roles` or `password`; nothing
+  is changed.
+- `409 Conflict` when `emailAddress` is already used by another account (compared case-insensitively). The check is
+  made here only; registration does not enforce unique email addresses and no database constraint exists.
+
+```json
+{"displayName": "Night Owl", "emailAddress": "owl@example.com"}
+```
+
+### PUT `/user/me/password`
+
+Request body `{"currentPassword": "...", "newPassword": "..."}`. Returns `204 No Content`.
+
+- `400 Bad Request` when `currentPassword` is missing or `newPassword` breaks the registration password policy (at
+  least 12 characters, no whitespace, an uppercase and a lowercase letter, a digit and a symbol).
+- `403 Forbidden` when `currentPassword` is wrong, or the account is locked or disabled. A wrong current password
+  counts as a failed sign-in for the account lockout.
+- On success the new password is stored with the configured `PasswordEncoder` and every stored OAuth2 authorization
+  of the account is deleted: all of its refresh tokens stop working, on every device. Access tokens already issued,
+  including the one used for this call, stay valid until they expire (`app.auth.access-token-ttl`); the client
+  should sign in again with the new password.
 
 ## Role requests
 
@@ -133,6 +197,7 @@ expires (`app.auth.access-token-ttl`).
   "firstName": "Reader",
   "lastName": "One",
   "emailAddress": "reader01@example.com",
+  "displayName": "Night Owl",
   "roles": ["ROLE_EDITOR", "ROLE_USER"],
   "enabled": true,
   "locked": false,
@@ -141,8 +206,8 @@ expires (`app.auth.access-token-ttl`).
 }
 ```
 
-`roles` is sorted by name. `locked` is `true` while the failed-login lockout blocks sign-in. `firstName`, `lastName`
-and `emailAddress` are `null` when the account has none. The password, its hash and other secrets are never
+`roles` is sorted by name. `locked` is `true` while the failed-login lockout blocks sign-in. `firstName`, `lastName`,
+`emailAddress` and `displayName` are `null` when the account has none. The password, its hash and other secrets are never
 included.
 
 ### GET `/admin/users`
@@ -151,7 +216,7 @@ Lists accounts ordered by `username` (ascending).
 
 | Parameter | Meaning |
 |-----------|---------|
-| `query` | Optional. Case-insensitive substring match on `username`, `emailAddress`, `firstName` or `lastName`. `%` and `_` are matched literally. |
+| `query` | Optional. Case-insensitive substring match on `username`, `emailAddress`, `firstName`, `lastName` or `displayName`. `%` and `_` are matched literally. |
 | `role` | Optional. `ROLE_USER`, `ROLE_EDITOR` or `ROLE_ADMIN`; only accounts holding that role. |
 | `enabled` | Optional. `true` or `false`. |
 | `page` | Zero-based page number, default `0`. |

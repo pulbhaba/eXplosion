@@ -17,6 +17,8 @@ import java.util.Set;
 @RestController
 @RequestMapping("public/")
 public class PublicController {
+    private static final String RESERVED_USERNAME = "me";
+
     private final PasswordService passwordService;
     private final UserService userService;
     private final RegisteredClientRepository registeredClientRepository;
@@ -34,9 +36,12 @@ public class PublicController {
 
     @PostMapping("user/register")
     public UserDto registerUser(@RequestBody final UserDto userDto) {
-        // A token's subject is either a username or a client id, so the two must never collide
+        // A token's subject is either a username or a client id, so the two must never collide.
+        // "me" is reserved: /user/me always means the caller's own account.
         if (userDto.getUsername() != null
-                && registeredClientRepository.findByClientId(userDto.getUsername()) != null) {
+                && (RESERVED_USERNAME.equalsIgnoreCase(userDto.getUsername())
+                        || registeredClientRepository.findByClientId(userDto.getUsername())
+                                != null)) {
             throw new BadRequestException("This username is not available.");
         }
         final UserDto registration = new UserDto();
@@ -45,6 +50,7 @@ public class PublicController {
         registration.setFirstName(userDto.getFirstName());
         registration.setLastName(userDto.getLastName());
         registration.setEmailAddress(userDto.getEmailAddress());
+        registration.setDisplayName(userDto.getDisplayName());
         registration.setEnabled(true);
         registration.setRoles(Set.of(Role.ROLE_USER));
         return userService.createUser(registration);

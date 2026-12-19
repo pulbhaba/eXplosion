@@ -14,6 +14,9 @@ Stores user profile information.
 - `email_address` (VARCHAR): User's email address.
 - `first_name` (VARCHAR): User's first name.
 - `last_name` (VARCHAR): User's last name.
+- `display_name` (VARCHAR(50), nullable): Optional pen name, issued as the access token's `name` claim. Added by
+  `ddl-auto=update` on an existing database as a nullable column (also `display_name` and `display_name_mod` on the
+  `users_aud` audit table); existing rows keep their data and start with no display name.
 - `phone_number` (VARCHAR): User's phone number.
 - `enabled` (BIT): Account status.
 - `account_non_expired` (BIT): Whether the account has expired.
@@ -78,6 +81,12 @@ Requires a bearer access token of a user account. HTTP Basic credentials and the
 - **Response:** `UserDto` (JSON, without the password)
 - **Description:** Retrieves the account record. Allowed for the account itself or a `ROLE_ADMIN`; other callers
   receive `403`.
+
+#### 2. Own account
+- **URL:** `GET /user/me`, `PATCH /user/me`, `PUT /user/me/password`
+- **Response:** `AccountDto` (JSON) for `GET` and `PATCH`; `204 No Content` for the password change
+- **Description:** Self-service profile (display name, first and last name, email address) and password change.
+  See `04_Roles_and_Permissions_v1.md#account-self-service`.
 
 Role-request and admin endpoints are described in `04_Roles_and_Permissions_v1.md`.
 

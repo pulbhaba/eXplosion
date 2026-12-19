@@ -67,6 +67,37 @@ token is issued, including on the `refresh_token` grant. A role change such as a
 appears in the next refreshed access token without a new login; access tokens issued earlier keep their roles
 until they expire.
 
+### `name` claim
+
+Access tokens issued to a user account by the `password`, `authorization_code` and `refresh_token` grants carry a
+`name` claim, a string: the account's display name (pen name) when one is set, otherwise its username. Resource
+servers can show it as the account's public name, for example a novel's author, without calling the auth service.
+
+- Like `roles`, `name` is read from the database each time an access token is issued, including on the
+  `refresh_token` grant. A display name changed through `PATCH /user/me` appears in the next refreshed access token;
+  tokens issued earlier keep the old value until they expire.
+- `name` is for display only. Identify the account by `sub` (the username), which never changes.
+- Tokens from the `client_credentials` grant have no `name` claim.
+
+Example payload of a user access token (password grant):
+
+```json
+{
+  "iss": "http://localhost:8080",
+  "sub": "reader01",
+  "aud": ["albedo-client"],
+  "iat": 1766225730,
+  "exp": 1766229330,
+  "jti": "1f0b6c1e-6d2f-4f53-9b1a-0c9f0d2a4b77",
+  "scope": "read write",
+  "client_id": "albedo-client",
+  "roles": ["ROLE_EDITOR", "ROLE_USER"],
+  "name": "Night Owl"
+}
+```
+
+### Grant differences
+
 Access tokens issued by the `refresh_token` and `authorization_code` grants carry `scope` as a JSON array and
 omit `client_id`; password-grant tokens carry `scope` as a space-delimited string.
 
@@ -77,6 +108,9 @@ Tokens are issued by the configured issuer (`app.auth.issuer`, default `http://l
 - **Access Token TTL:** Configurable via `app.auth.access-token-ttl` (default 1 hour).
 - **Refresh Token TTL:** Configurable via `app.auth.refresh-token-ttl` (default 12 hours).
 - Refresh tokens are reusable (`reuseRefreshTokens=true`); set to false when stricter rotation is required.
+- Changing the password through `PUT /user/me/password` deletes every stored authorization of the account, so all
+  of its refresh tokens stop working at once. Access tokens are self-contained JWTs and stay valid until they
+  expire.
 
 ## Client Configuration
 

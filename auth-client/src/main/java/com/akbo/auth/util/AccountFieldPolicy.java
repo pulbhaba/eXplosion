@@ -1,0 +1,85 @@
+package com.akbo.auth.util;
+
+import com.akbo.auth.exception.BadRequestException;
+
+import java.util.regex.Pattern;
+
+/**
+ * Validation and normalisation of the profile fields an account owner can set: the display name,
+ * first and last name, and email address. Every value is trimmed first; a value that is then empty
+ * counts as unset ({@code null}) except for the email address, which cannot be cleared.
+ */
+public final class AccountFieldPolicy {
+
+    public static final int DISPLAY_NAME_MAX_LENGTH = 50;
+    public static final int PERSON_NAME_MAX_LENGTH = 100;
+    public static final int EMAIL_ADDRESS_MAX_LENGTH = 254;
+
+    private static final Pattern EMAIL_ADDRESS = Pattern.compile("^[^@\\s]+@[^@\\s]+$");
+
+    private AccountFieldPolicy() {
+        // Utility class.
+    }
+
+    /**
+     * Returns the trimmed display name, or {@code null} when the value is missing or blank.
+     *
+     * @throws BadRequestException when the trimmed value is longer than {@value
+     *     #DISPLAY_NAME_MAX_LENGTH} characters or contains a control character
+     */
+    public static String displayName(final String value) {
+        return optionalText("displayName", value, DISPLAY_NAME_MAX_LENGTH);
+    }
+
+    /**
+     * Same rules as {@link #displayName(String)} for a first or last name, up to 100 characters.
+     */
+    public static String personName(final String field, final String value) {
+        return optionalText(field, value, PERSON_NAME_MAX_LENGTH);
+    }
+
+    /**
+     * Returns the trimmed email address.
+     *
+     * @throws BadRequestException when the value is missing, blank, too long or not an address
+     */
+    public static String emailAddress(final String value) {
+        final String trimmed = value == null ? "" : value.strip();
+        if (trimmed.isEmpty()
+                || trimmed.length() > EMAIL_ADDRESS_MAX_LENGTH
+                || hasControlCharacter(trimmed)
+                || !EMAIL_ADDRESS.matcher(trimmed).matches()) {
+            throw new BadRequestException("emailAddress must be a valid email address.");
+        }
+        return trimmed;
+    }
+
+    private static String optionalText(final String field, final String value, final int maximum) {
+        if (value == null) {
+            return null;
+        }
+        final String trimmed = value.strip();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (trimmed.codePointCount(0, trimmed.length()) > maximum) {
+            throw new BadRequestException(field + " must be at most " + maximum + " characters.");
+        }
+        if (hasControlCharacter(trimmed)) {
+            throw new BadRequestException(field + " must not contain control characters.");
+        }
+        return trimmed;
+    }
+
+    /** Control characters and line or paragraph separators, which would break a one-line label. */
+    private static boolean hasControlCharacter(final String value) {
+        return value.codePoints()
+                .anyMatch(
+                        codePoint -> {
+                            final int type = Character.getType(codePoint);
+                            return type == Character.CONTROL
+                                    || type == Character.LINE_SEPARATOR
+                                    || type == Character.PARAGRAPH_SEPARATOR;
+                        });
+    }
+}

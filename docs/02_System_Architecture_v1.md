@@ -66,6 +66,8 @@ The authenticated API surface is intentionally small and composed of:
 
 1. **UserController (`/user`)**
     - `GET /user/{username}` – Retrieve an account record (the account itself or `ROLE_ADMIN`).
+    - `GET /user/me`, `PATCH /user/me` – Read and update the caller's own profile, including the display name.
+    - `PUT /user/me/password` – Change the caller's password and revoke its refresh tokens.
     - `POST /user/role-requests`, `GET /user/role-requests/me` – Request `ROLE_EDITOR` and list own requests.
     - `POST /user/logout` – Revoke the caller's tokens.
 

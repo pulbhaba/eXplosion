@@ -18,6 +18,10 @@ public class UserDto extends AbstractDto {
     private String firstName;
     private String lastName;
     private String emailAddress;
+
+    /** Optional pen name shown to other users; see {@code AccountFieldPolicy#displayName}. */
+    private String displayName;
+
     private Boolean enabled;
     private Set<Role> roles;
 }

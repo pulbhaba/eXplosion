@@ -5,6 +5,7 @@ import com.akbo.auth.dao.entity.User;
 import com.akbo.auth.dao.entity.UserRole;
 import com.akbo.auth.dao.repository.UserRepository;
 import com.akbo.auth.dto.UserDto;
+import com.akbo.auth.util.AccountFieldPolicy;
 import com.akbo.auth.util.PasswordPolicy;
 import lombok.RequiredArgsConstructor;
 import org.modelmapper.ModelMapper;
@@ -27,6 +28,7 @@ public class UserServiceImpl implements UserService {
     @Override
     public UserDto createUser(final UserDto user) {
         PasswordPolicy.validate(user.getPassword());
+        final String displayName = AccountFieldPolicy.displayName(user.getDisplayName());
         final User existingUser;
         // early exit
         if (Objects.nonNull(user.getId()))
@@ -40,6 +42,7 @@ public class UserServiceImpl implements UserService {
         newUser.setFirstName(user.getFirstName());
         newUser.setLastName(user.getLastName());
         newUser.setEmailAddress(user.getEmailAddress());
+        newUser.setDisplayName(displayName);
         newUser.setEnabled(true);
         newUser.setAuthorities(new HashSet<>());
         if (user.getRoles() != null) {
@@ -103,6 +106,7 @@ public class UserServiceImpl implements UserService {
         userDto.setFirstName(user.getFirstName());
         userDto.setLastName(user.getLastName());
         userDto.setEmailAddress(user.getEmailAddress());
+        userDto.setDisplayName(user.getDisplayName());
         userDto.setEnabled(user.isEnabled());
         userDto.setRoles(new HashSet<>());
         if (user.getAuthorities() != null) {

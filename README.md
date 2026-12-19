@@ -238,6 +238,8 @@ Schema Initialization:
 - `spring.sql.init.schema-locations` references the SQL schemas required by the Authorization Server tables. With
   `spring.jpa.hibernate.ddl-auto=update`, JPA-managed tables evolve automatically; the OAuth2 tables are initialized
   from these scripts.
+- `ddl-auto=update` only adds missing tables and columns; it never drops or alters existing ones. New nullable
+  columns such as `users.display_name` appear on the next start with every existing row left `NULL`.
 
 ## Role model
 
@@ -279,6 +281,9 @@ Public (no auth):
 User (any authenticated account):
 
 - `GET /user/{username}` — Fetch an account record (`UserDto`); the account itself or `ROLE_ADMIN` only
+- `GET /user/me` — The caller's own account (`AccountDto`, including `displayName`)
+- `PATCH /user/me` — Update `displayName`, `firstName`, `lastName` or `emailAddress` (`409` if the email is taken)
+- `PUT /user/me/password` — Change the password with `{currentPassword, newPassword}`; revokes all refresh tokens
 - `POST /user/role-requests` — Request `ROLE_EDITOR`
 - `GET /user/role-requests/me` — List the caller's own role requests
 - `POST /user/logout` — Revoke the caller's tokens

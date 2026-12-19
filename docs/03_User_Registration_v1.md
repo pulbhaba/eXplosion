@@ -72,8 +72,10 @@ Creates a new user using the supplied profile data.
   approval or local operator provisioning.
 - **Success response:** `200 OK` with the stored `UserDto`. If the username already exists, the existing user is
   returned unchanged; public callers cannot target an account by `id`.
-- **Failure behaviour:** Weak passwords are rejected with `400 Bad Request` before persistence, as are
-  usernames equal to a registered OAuth client id.
+- **Display name:** optional `displayName` (pen name). It is trimmed, blank means unset, and when set it must be
+  1–50 characters without control characters; it can be changed later through `PATCH /user/me`.
+- **Failure behaviour:** Weak passwords and invalid display names are rejected with `400 Bad Request` before
+  persistence, as are usernames equal to a registered OAuth client id and the reserved username `me`.
 
 Example request:
 
@@ -84,6 +86,7 @@ Example request:
   "firstName": "Reader",
   "lastName": "One",
   "emailAddress": "reader01@example.com",
+  "displayName": "Night Owl",
   "enabled": true,
   "roles": [
     "ROLE_USER"
@@ -113,12 +116,16 @@ Example response:
   "firstName": "Reader",
   "lastName": "One",
   "emailAddress": "reader01@example.com",
+  "displayName": "Night Owl",
   "enabled": true,
   "roles": [
     "ROLE_USER"
   ]
 }
 ```
+
+The signed-in account can also read and update its own profile and change its password under `/user/me`; see
+`04_Roles_and_Permissions_v1.md#account-self-service`.
 
 ### GET `/public/user/{username}/reset-password`
 
