@@ -7,6 +7,8 @@ on:
   push:
     branches:
       - dev
+    tags:
+      - 'v*.*.*'
 
 permissions:
   contents: read
@@ -17,16 +19,87 @@ concurrency:
 
 jobs:
   build:
-    name: Gradle clean build
+    name: Gradle clean build and package
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-java@v6
+      - name: Set up Java
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
           cache: gradle
 
+      - name: Validate release tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          if [[ ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Release tags must use semver, for example v0.1.0" >&2
+            exit 1
+          fi
+
       - name: Build and test
         run: ./gradlew clean build
+
+      - name: Stage release artifact
+        run: |
+          set -euo pipefail
+
+          boot_jar="$(find auth-api/build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar' -print -quit)"
+          test -n "$boot_jar"
+          jar tf "$boot_jar" > "$RUNNER_TEMP/auth-jar-contents.txt"
+          grep -q '^BOOT-INF/' "$RUNNER_TEMP/auth-jar-contents.txt"
+
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            version="${GITHUB_REF_NAME}"
+          else
+            version="dev-${GITHUB_SHA::12}"
+          fi
+
+          mkdir -p dist
+          asset="albedo-auth-${version}.jar"
+          cp "$boot_jar" "dist/${asset}"
+          (cd dist && sha256sum "${asset}" > "${asset}.sha256")
+
+      - name: Upload release candidate
+        uses: actions/upload-artifact@v7
+        with:
+          name: auth-release-candidate
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-release:
+    name: Publish GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release candidate
+        uses: actions/download-artifact@v8
+        with:
+          name: auth-release-candidate
+          path: dist
+
+      - name: Publish release artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" dist/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --verify-tag \
+              --title "$tag" \
+              --generate-notes
+          fi
