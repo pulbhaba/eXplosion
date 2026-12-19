@@ -71,6 +71,17 @@ Push a semver tag such as `v0.1.0` to publish a GitHub Release containing:
 The production Compose stack downloads these assets from the tagged release and
 verifies the checksum before building the auth runtime image.
 
+### Security scans
+
+The `Security scans` workflow runs CodeQL, a Trivy scan of the `auth-api`
+container image (OS packages and Java dependencies), and a gitleaks secret
+scan on pull requests, pushes to `dev`, and weekly. It fails on fixable
+CRITICAL or HIGH vulnerabilities and on unreviewed secrets; findings appear in
+the repository's code scanning alerts. Reviewed exceptions live in
+`.trivyignore.yaml` and `.gitleaksignore`. See
+[`12_Security_Scanning_v1.md`](docs/12_Security_Scanning_v1.md) for the gate
+policy, local commands, and false-positive handling.
+
 ## Run Locally
 
 From the project root, run the API app:
@@ -512,6 +523,7 @@ See the `docs/` directory for detailed guides:
 - `09_Testing_v1.md`
 - `10_Deployment_v1.md`
 - `11_Social_Login_v1.md`
+- [`12_Security_Scanning_v1.md`](docs/12_Security_Scanning_v1.md): CI security scans, gate policy, and false-positive handling
 
 ## Remaining Tasks
 
@@ -529,7 +541,7 @@ This project is licensed under the terms of the `LICENSE` file included in this 
     - No toolchain resolver is configured, so a JDK 17 must be installed where Gradle can find it. Gradle itself may
       run on a newer JDK (CI runs it on JDK 21) and still compiles and tests with the JDK 17 toolchain.
 - The container image (`auth-api/Dockerfile`) builds with `eclipse-temurin:17-jdk` and runs on
-  `eclipse-temurin:17-jre`.
+  `eclipse-temurin:17-jre-alpine`, with `apk upgrade` applied to pick up Alpine security fixes.
 - Spring Boot 3.3.x baseline. Notable implications compared to older Boot 2.x line:
     - Jakarta namespace (`jakarta.*`) for JPA/Servlet APIs.
     - Spring Authorization Server upgraded to 1.3.x.

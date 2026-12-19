@@ -1,0 +1,181 @@
+name: Security scans
+
+# Free scanners only: no paid services and no repository secrets.
+# See docs/12_Security_Scanning_v1.md for the gate policy and how to handle
+# false positives.
+
+on:
+  pull_request:
+    branches:
+      - dev
+  push:
+    branches:
+      - dev
+  schedule:
+    # Weekly, to catch vulnerabilities published after the last change.
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Scanner images are pinned by digest; update tag and digest together.
+  TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+
+jobs:
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language:
+          - java-kotlin
+          - actions
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
+
+  container-image:
+    name: Trivy image scan (OS and Java dependencies)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build auth-api image
+        run: docker build --pull -f auth-api/Dockerfile -t albedo-auth-api:scan .
+
+      - name: Compute Trivy cache key
+        id: trivy-cache-key
+        run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Trivy database cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/trivy-cache
+          key: trivy-db-${{ steps.trivy-cache-key.outputs.date }}
+          restore-keys: trivy-db-
+
+      - name: Export image for scanning
+        run: |
+          mkdir -p "$RUNNER_TEMP/trivy-cache"
+          docker save albedo-auth-api:scan -o image.tar
+
+      - name: Report all vulnerabilities (SARIF)
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -v "$RUNNER_TEMP/trivy-cache:/cache" \
+            -e TRIVY_CACHE_DIR=/cache \
+            "$TRIVY_IMAGE" image --input /work/image.tar \
+              --scanners vuln \
+              --format sarif --output /work/trivy-image.sarif
+
+      - name: Upload Trivy results to code scanning
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy-image
+
+      - name: Fail on fixable critical or high vulnerabilities
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -v "$RUNNER_TEMP/trivy-cache:/cache" \
+            -e TRIVY_CACHE_DIR=/cache \
+            "$TRIVY_IMAGE" image --input /work/image.tar \
+              --scanners vuln \
+              --skip-db-update \
+              --skip-java-db-update \
+              --severity CRITICAL,HIGH \
+              --ignore-unfixed \
+              --ignorefile /work/.trivyignore.yaml \
+              --exit-code 1 \
+              --format table
+
+  secrets:
+    name: Gitleaks secret scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Check out repository with full history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan Git history for secrets
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE:/repo" \
+            -e GIT_CONFIG_COUNT=1 \
+            -e GIT_CONFIG_KEY_0=safe.directory \
+            -e GIT_CONFIG_VALUE_0=/repo \
+            "$GITLEAKS_IMAGE" git /repo \
+              --gitleaks-ignore-path /repo/.gitleaksignore \
+              --redact \
+              --report-format sarif \
+              --report-path /repo/gitleaks.sarif
+
+      - name: Upload gitleaks results to code scanning
+        if: always() && hashFiles('gitleaks.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: gitleaks.sarif
+          category: gitleaks
+
+  dependency-graph:
+    name: Submit Gradle dependency graph
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Generate and submit dependency graph
+        uses: gradle/actions/dependency-submission@v6
+        with:
+          cache-provider: basic
+          dependency-graph: generate-and-submit
+          validate-wrappers: true

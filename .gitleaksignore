@@ -1,0 +1,27 @@
+# Reviewed gitleaks findings (false positives), one fingerprint per line.
+# Format: <commit>:<file>:<rule>:<line>. See docs/12_Security_Scanning_v1.md.
+#
+# Baseline reviewed 2026-12-20 (#24): local development OAuth client
+# credentials in README examples, placeholder PEM markers in
+# JwtSigningKeyConfigurationTest, the test-only signing key in
+# application-test.properties, and sample request keys and tokens from local
+# development runs in api.http and docs/.
+3f773787130eefb61c79304b170ebf9112789379:README.md:curl-auth-user:127
+93ce1e6af219c8e9180d6fc85fbe383136a5618a:README.md:curl-auth-user:337
+826fd8f76a699a9b3ba782b47a636d25de7d1a63:auth-api/src/test/java/com/akbo/auth/api/config/JwtSigningKeyConfigurationTest.java:private-key:251
+826fd8f76a699a9b3ba782b47a636d25de7d1a63:auth-api/src/test/java/com/akbo/auth/api/config/JwtSigningKeyConfigurationTest.java:private-key:280
+826fd8f76a699a9b3ba782b47a636d25de7d1a63:auth-api/src/test/java/com/akbo/auth/api/config/JwtSigningKeyConfigurationTest.java:private-key:393
+9a7d56c684174b08f844bfdcdde70906a163cfad:api.http:generic-api-key:93
+719a7e1ea1b7714e2ca7dcbbacc7a3d7535d9600:api.http:generic-api-key:93
+c1e00b8b893ab665182fe128a555b082abb9f413:api.http:generic-api-key:34
+7c7b7b479307419235dfad999a3b507c3deb899d:api.http:generic-api-key:41
+521f5b4498969cefba5578a2b035c86c89b94db2:api.http:generic-api-key:67
+7c7b7b479307419235dfad999a3b507c3deb899d:auth-api/src/test/resources/application-test.properties:generic-api-key:25
+6636eb1f81cca0a251bc8afd5d46df75984ad228:docs/06_Password_Reset_v1.md:generic-api-key:36
+6636eb1f81cca0a251bc8afd5d46df75984ad228:docs/05_JWT_Token_Generation_v1.md:generic-api-key:33
+6636eb1f81cca0a251bc8afd5d46df75984ad228:docs/05_JWT_Token_Generation_v1.md:generic-api-key:37
+6636eb1f81cca0a251bc8afd5d46df75984ad228:docs/06_Password_Reset_v1.md:generic-api-key:46
+c276e512ece074a94a68936bbfa031723437e336:api.http:generic-api-key:41
+6636eb1f81cca0a251bc8afd5d46df75984ad228:docs/03_User_Registration_v1.md:generic-api-key:118
+d8c8aa11cb42d50087a7a50781cbd279e4d69ade:api.http:generic-api-key:44
+d98012f1296bae91951aa3a050c37de4ee851d43:api.http:generic-api-key:47
