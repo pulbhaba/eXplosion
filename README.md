@@ -22,7 +22,7 @@ This repository is organized as a Gradle multi-module project.
 
 - Spring Boot 3.3.x, Java 21
 - OAuth2 Authorization Server (`spring-security-oauth2-authorization-server:1.3.x`)
-- Basic Auth for `/user/**` and `/admin/**` paths; `/public/**` is open
+- Bearer-token JSON API under `/user/**` and `/admin/**`; `/public/**` is open
 - Token lifetimes and OAuth2 client registration configurable via properties/env vars
 - Pluggable password reset notification channels (email, SMS, log)
 - CORS enabled and permissive by default (configure for production)
@@ -224,7 +224,7 @@ Public endpoint rate limiting:
 
 Account lockout:
 
-- Failed Basic authentication attempts are tracked per user. After 5 failures, the account is locked for 15 minutes.
+- Failed sign-in attempts are tracked per user. After 5 failures, the account is locked for 15 minutes.
 - A successful login resets the failure count. An expired lockout is cleared on the next authentication attempt.
 - Configure the threshold with `APP_AUTH_ACCOUNT_LOCKOUT_MAX_FAILED_ATTEMPTS` and duration with
   `APP_AUTH_ACCOUNT_LOCKOUT_DURATION` (ISO-8601 duration, such as `PT15M`).
@@ -255,8 +255,12 @@ approval adds `ROLE_EDITOR` and keeps the account's other roles. Only `ROLE_EDIT
 
 ## Security Overview
 
-- `/admin/**` requires `ROLE_ADMIN`; `/user/**` requires any authenticated account (bearer token or Basic Auth);
-  `/public/**` is accessible without authentication. See `BasicAuthWebSecurityConfiguration`.
+- `/admin/**` requires `ROLE_ADMIN`; `/user/**` requires any authenticated user account; `/public/**` is accessible
+  without authentication. See `BasicAuthWebSecurityConfiguration`.
+- `/admin/**` and `/user/**` accept bearer access tokens only. They are stateless and do not accept HTTP Basic
+  credentials or the hosted-login session cookie, so a browser cannot be made to call them with ambient credentials
+  (no CSRF exposure). Tokens issued to an OAuth client itself (`client_credentials`) are not accounts and are refused
+  on `/user/**`; usernames equal to a registered client id cannot be registered.
 - `GET /user/{username}` returns an account record only to that account or to a `ROLE_ADMIN`; other callers get
   `403`. Account records never include the password.
 - OAuth2 Authorization Server is configured in `AuthorizationServerConfiguration` with registered client details sourced
@@ -327,10 +331,13 @@ curl -X POST http://localhost:8080/public/change-password/ \
 curl http://localhost:8080/public/user/alice/reset-password
 ```
 
-4) Get user (Basic Auth):
+4) Get your own account record (bearer token from the password grant):
 
 ```
-curl -u alice:NewPassword456! http://localhost:8080/user/alice
+ACCESS_TOKEN=$(curl -s -u albedo-client:albedo-secret \
+  -d 'grant_type=password' -d 'username=alice' -d 'password=NewPassword456!' -d 'scope=read' \
+  http://localhost:8080/oauth2/token | sed -E 's/.*"access_token":"([^"]+)".*/\1/')
+curl -H "Authorization: Bearer $ACCESS_TOKEN" http://localhost:8080/user/alice
 ```
 
 5) Get token via Client Credentials:

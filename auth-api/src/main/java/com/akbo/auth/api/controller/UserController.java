@@ -10,10 +10,12 @@ import com.akbo.auth.dto.RoleUpdateRequestCreateDto;
 import com.akbo.auth.dto.RoleUpdateRequestDto;
 import com.akbo.auth.dto.UserDto;
 import com.akbo.auth.exception.ForbiddenException;
+import com.akbo.auth.exception.NotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -32,6 +34,8 @@ public class UserController {
     private static final String ACCOUNT_ACCESS_DENIED =
             "Only the account itself or an administrator can read this account.";
 
+    private static final String ACCOUNT_NOT_FOUND = "Account was not found.";
+
     private final UserService userService;
     private final TokenLogoutService tokenLogoutService;
     private final RoleUpdateRequestService roleUpdateRequestService;
@@ -46,7 +50,11 @@ public class UserController {
         if (!isSelf(authentication, username) && !isAdmin(authentication)) {
             throw new ForbiddenException(ACCOUNT_ACCESS_DENIED);
         }
-        return ok(userService.getUser(username));
+        try {
+            return ok(userService.getUser(username));
+        } catch (UsernameNotFoundException e) {
+            throw new NotFoundException(ACCOUNT_NOT_FOUND);
+        }
     }
 
     @PostMapping("logout")

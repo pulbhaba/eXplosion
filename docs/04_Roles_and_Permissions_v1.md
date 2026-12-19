@@ -37,9 +37,18 @@ and cannot be requested.
 |------|------|
 | `/public/**`, `/login/**`, `/oauth2/**` | Open (the OAuth2 endpoints apply their own client authentication). |
 | `/admin/**` | Requires `ROLE_ADMIN`. No other role or scope grants access. |
-| `/user/**` | Any authenticated account, whatever its roles. |
+| `/user/**` | Any authenticated user account, whatever its roles. |
 | `GET /user/{username}` | The account itself or a `ROLE_ADMIN`. Any other caller receives `403`, whether or not the account exists. |
 | `/user/role-requests`, `/user/role-requests/me`, `/user/logout` | Act on the authenticated account only. |
+
+`/admin/**` and `/user/**` form a stateless JSON API that accepts **bearer access tokens only**. HTTP Basic
+credentials and the hosted-login session cookie do not authorise these paths (`401`), so credentials a browser
+attaches on its own cannot drive them and cross-site request forgery is not a vector. Form login and the session
+exist only for the OAuth2 authorization-code flow.
+
+`/user/**` acts on user accounts. A token whose subject is a registered OAuth client (for example one issued by the
+`client_credentials` grant) is not an account and receives `403`, even if an account shares the client's id.
+Registration rejects usernames equal to a registered client id (`400`).
 
 Account records never include the password or its hash, and error responses never include a stack trace.
 

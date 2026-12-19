@@ -71,7 +71,7 @@ No authentication required.
 - **Description:** Completes the password reset process using the encrypted request key.
 
 ### User Endpoints (`/user/**`)
-Requires an authenticated account (bearer token or HTTP Basic Authentication).
+Requires a bearer access token of a user account. HTTP Basic credentials and the login session are not accepted.
 
 #### 1. Get User Profile
 - **URL:** `GET /user/{username}`

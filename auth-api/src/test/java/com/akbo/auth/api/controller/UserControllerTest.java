@@ -26,6 +26,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -81,6 +82,18 @@ class UserControllerTest {
                                 .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.username").value("dora"));
+    }
+
+    @Test
+    void getUser_returnsNotFoundToAdminForUnknownAccount() throws Exception {
+        when(userService.getUser(eq("nobody"))).thenThrow(new UsernameNotFoundException("missing"));
+
+        mockMvc.perform(
+                        get("/user/{username}", "nobody")
+                                .principal(account("root", "ROLE_ADMIN"))
+                                .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.statusCode").value(404));
     }
 
     @Test

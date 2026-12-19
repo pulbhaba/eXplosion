@@ -22,10 +22,10 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-
-import java.util.Set;
 
 @ExtendWith(MockitoExtension.class)
 class PublicControllerTest {
@@ -37,6 +37,8 @@ class PublicControllerTest {
     @Mock PasswordService passwordService;
 
     @Mock UserService userService;
+
+    @Mock RegisteredClientRepository registeredClientRepository;
 
     @InjectMocks PublicController controller;
 
@@ -79,10 +81,6 @@ class PublicControllerTest {
 
     @Test
     void registerUser_returnsCreatedUser() throws Exception {
-        UserDto req = new UserDto();
-        req.setUsername("charlie");
-        req.setPassword("secret");
-
         UserDto saved = new UserDto();
         saved.setId(42L);
         saved.setUsername("charlie");
@@ -93,31 +91,57 @@ class PublicControllerTest {
         mockMvc.perform(
                         post("/public/user/register")
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(req)))
+                                .content(
+                                        """
+                                        {"username": "charlie", "password": "secret"}
+                                        """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(42))
-                .andExpect(jsonPath("$.username").value("charlie"));
+                .andExpect(jsonPath("$.username").value("charlie"))
+                .andExpect(jsonPath("$.password").doesNotExist());
 
-        verify(userService).createUser(any(UserDto.class));
+        ArgumentCaptor<UserDto> captor = ArgumentCaptor.forClass(UserDto.class);
+        verify(userService).createUser(captor.capture());
+        assertThat(captor.getValue().getUsername()).isEqualTo("charlie");
+        assertThat(captor.getValue().getPassword()).isEqualTo("secret");
+    }
+
+    @Test
+    void registerUser_rejectsUsernameOfRegisteredClient() throws Exception {
+        when(registeredClientRepository.findByClientId("albedo-client"))
+                .thenReturn(mock(RegisteredClient.class));
+
+        mockMvc.perform(
+                        post("/public/user/register")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                        {"username": "albedo-client", "password": "ValidPassword1!"}
+                                        """))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(userService);
     }
 
     @Test
     void registerUser_ignoresCallerSuppliedIdRolesAndEnabledState() throws Exception {
-        UserDto req = new UserDto();
-        req.setId(7L);
-        req.setUsername("privileged-caller");
-        req.setPassword("ValidPassword1!");
-        req.setEmailAddress("caller@example.com");
-        req.setEnabled(false);
-        req.setRoles(Set.of(Role.ROLE_ADMIN, Role.ROLE_EDITOR));
-
         when(userService.createUser(any(UserDto.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         mockMvc.perform(
                         post("/public/user/register")
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(req)))
+                                .content(
+                                        """
+                                        {
+                                          "id": 7,
+                                          "username": "privileged-caller",
+                                          "password": "ValidPassword1!",
+                                          "emailAddress": "caller@example.com",
+                                          "enabled": false,
+                                          "roles": ["ROLE_ADMIN", "ROLE_EDITOR"]
+                                        }
+                                        """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.enabled").value(true))
                 .andExpect(jsonPath("$.roles[0]").value("ROLE_USER"));
@@ -126,6 +150,7 @@ class PublicControllerTest {
         verify(userService).createUser(captor.capture());
         UserDto registration = captor.getValue();
         assertThat(registration.getId()).isNull();
+        assertThat(registration.getPassword()).isEqualTo("ValidPassword1!");
         assertThat(registration.getEnabled()).isTrue();
         assertThat(registration.getRoles()).containsExactly(Role.ROLE_USER);
     }

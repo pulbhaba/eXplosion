@@ -72,7 +72,8 @@ Creates a new user using the supplied profile data.
   approval or local operator provisioning.
 - **Success response:** `200 OK` with the stored `UserDto`. If the username already exists, the existing user is
   returned unchanged; public callers cannot target an account by `id`.
-- **Failure behaviour:** Weak passwords are rejected with `400 Bad Request` before persistence.
+- **Failure behaviour:** Weak passwords are rejected with `400 Bad Request` before persistence, as are
+  usernames equal to a registered OAuth client id.
 
 Example request:
 
@@ -99,8 +100,9 @@ Reads an account record.
   not the account exists.
 - **Path parameters:** `username` – exact username stored in the database.
 - **Success response:** `200 OK` with `UserDto` payload.
-- **Failure behaviour:** a `UsernameNotFoundException` propagates if the user does not exist. The global handler does
-  not yet translate this into a 404, so clients currently receive a 500 error for unknown users.
+- **Authentication:** bearer access token of a user account.
+- **Failure behaviour:** a `ROLE_ADMIN` asking for an account that does not exist receives `404 Not Found` with the
+  standard error body. Other callers receive `403` before any lookup.
 
 Example response:
 
