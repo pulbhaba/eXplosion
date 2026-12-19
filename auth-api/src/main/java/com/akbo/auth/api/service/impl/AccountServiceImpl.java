@@ -16,20 +16,13 @@ import com.akbo.auth.util.AccountFieldPolicy;
 import com.akbo.auth.util.PasswordPolicy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.AuthenticatedPrincipal;
 import org.springframework.security.core.AuthenticationException;
-import org.springframework.security.core.session.SessionInformation;
-import org.springframework.security.core.session.SessionRegistry;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Comparator;
 import java.util.List;
@@ -37,10 +30,6 @@ import java.util.List;
 @Slf4j
 @Service
 public class AccountServiceImpl implements AccountService {
-
-    /** Every stored authorization of the account: password, authorization-code and refresh. */
-    static final String DELETE_AUTHORIZATIONS_SQL =
-            "DELETE FROM oauth2_authorization WHERE principal_name = ?";
 
     private static final String ACCOUNT_NOT_FOUND = "Account was not found.";
     private static final String WRONG_CURRENT_PASSWORD = "Current password is incorrect.";
@@ -50,23 +39,17 @@ public class AccountServiceImpl implements AccountService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
-    private final JdbcTemplate jdbcTemplate;
-    private final TransactionTemplate transactionTemplate;
-    private final SessionRegistry sessionRegistry;
+    private final CredentialRevocation credentialRevocation;
 
     public AccountServiceImpl(
             final UserRepository userRepository,
             final PasswordEncoder passwordEncoder,
             @Lazy final AuthenticationManager authenticationManager,
-            final JdbcTemplate jdbcTemplate,
-            final PlatformTransactionManager transactionManager,
-            final SessionRegistry sessionRegistry) {
+            final CredentialRevocation credentialRevocation) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.authenticationManager = authenticationManager;
-        this.jdbcTemplate = jdbcTemplate;
-        this.transactionTemplate = new TransactionTemplate(transactionManager);
-        this.sessionRegistry = sessionRegistry;
+        this.credentialRevocation = credentialRevocation;
     }
 
     @Override
@@ -128,59 +111,23 @@ public class AccountServiceImpl implements AccountService {
         PasswordPolicy.validate(request.getNewPassword());
         verifyCurrentPassword(username, request.getCurrentPassword());
 
-        // Before the change, so no live session can authorise a new code while it runs, and again
-        // after it for any session that signed in with the old password in the meantime
-        int expired = expireLoginSessions(username);
-        final int revoked =
-                transactionTemplate.execute(
-                        status -> {
+        final CredentialRevocation.Result result =
+                credentialRevocation.replaceCredentials(
+                        username,
+                        () -> {
                             final User user =
                                     userRepository
                                             .findByUsernameForUpdate(username)
                                             .orElseThrow(this::notFound);
                             user.setPassword(passwordEncoder.encode(request.getNewPassword()));
                             userRepository.save(user);
-                            return jdbcTemplate.update(DELETE_AUTHORIZATIONS_SQL, username);
                         });
-        expired += expireLoginSessions(username);
         log.info(
                 "Account self-service: user={} action=change-password revokedAuthorizations={}"
                         + " expiredSessions={}",
                 username,
-                revoked,
-                expired);
-    }
-
-    /**
-     * Expires every hosted-login session (form or social login) of the account. The next request on
-     * such a session is logged out and sent to the login page, so it can no longer complete the
-     * authorization-code flow without the new password.
-     */
-    private int expireLoginSessions(final String username) {
-        int expired = 0;
-        for (Object principal : sessionRegistry.getAllPrincipals()) {
-            if (!username.equals(principalName(principal))) {
-                continue;
-            }
-            for (SessionInformation session : sessionRegistry.getAllSessions(principal, false)) {
-                session.expireNow();
-                expired++;
-            }
-        }
-        return expired;
-    }
-
-    private static String principalName(final Object principal) {
-        if (principal instanceof UserDetails userDetails) {
-            return userDetails.getUsername();
-        }
-        if (principal instanceof AuthenticatedPrincipal authenticated) {
-            return authenticated.getName();
-        }
-        if (principal instanceof java.security.Principal named) {
-            return named.getName();
-        }
-        return String.valueOf(principal);
+                result.revokedAuthorizations(),
+                result.expiredSessions());
     }
 
     private void verifyCurrentPassword(final String username, final String currentPassword) {

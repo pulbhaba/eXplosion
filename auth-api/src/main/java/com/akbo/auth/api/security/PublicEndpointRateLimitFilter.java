@@ -16,7 +16,9 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-// Runs ahead of the Spring Security chain so form login attempts are throttled too
+// Runs ahead of the Spring Security chain so form login attempts are throttled too. Windows are
+// kept per client address: getRemoteAddr() is the peer, or, behind a trusted proxy, the client
+// address that Tomcat's RemoteIpValve took from X-Forwarded-For (server.tomcat.remoteip.*).
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @Component
 public class PublicEndpointRateLimitFilter extends OncePerRequestFilter {

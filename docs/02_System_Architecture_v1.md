@@ -63,8 +63,12 @@ flowchart TD
 Three Spring Security filter chains split the HTTP surface. The first chain whose matcher fits a request handles
 it. `PublicEndpointRateLimitFilter` runs as a servlet filter in front of them and limits `POST /public/user/register`,
 `POST /login`, and `GET /public/user/{username}/reset-password` per remote IP address
-(`request.getRemoteAddr()`). Known gap: behind the frontend `/api` proxy or another reverse proxy that address is
-the proxy's, so all callers share one window per endpoint.
+(`request.getRemoteAddr()`). Behind a reverse proxy, Tomcat's `RemoteIpValve` (`server.forward-headers-strategy=native`)
+replaces that address with the right-most untrusted `X-Forwarded-For` entry, but only when the immediate peer
+matches `server.tomcat.remoteip.internal-proxies` (env `APP_AUTH_TRUSTED_PROXIES`, default loopback only). From
+any other peer the headers are ignored, so a client cannot choose its own window. The deployment must set
+`APP_AUTH_TRUSTED_PROXIES` to the frontend proxy's address; until it does, callers through that proxy share one
+window per endpoint.
 
 ```mermaid
 flowchart TD
@@ -249,9 +253,9 @@ flowchart LR
 | `password_change_request` | Pending password-reset requests | Created by `/public/user/{username}/reset-password` |
 | `role_update_requests` | `ROLE_EDITOR` requests and their review status | Reviewed under `/admin/promotions` |
 | `revoked_jwt_tokens` | `jti` and expiry of access tokens revoked by `POST /user/logout` | Expired rows are pruned on the next logout |
-| `oauth2_authorization` | Issued codes, access and refresh tokens per authorization | Logout removes the refresh token's authorization; `PUT /user/me/password` deletes all of the account's authorizations. Known gap: a reset through `POST /public/change-password/` deletes none |
+| `oauth2_authorization` | Issued codes, access and refresh tokens per authorization | Logout removes the refresh token's authorization; `PUT /user/me/password` and a reset through `POST /public/change-password/` delete all of the account's authorizations in the transaction that saves the password |
 | `oauth2_registered_client` | `albedo-client` and `albedo-mobile` | Saved on first start if missing |
-| Session registry | Login sessions by account | `PUT /user/me/password` expires them, so a stale session cannot authorise a new code. Known gap: a reset through `POST /public/change-password/` expires none |
+| Session registry | Login sessions by account | `PUT /user/me/password` and a reset through `POST /public/change-password/` expire them, so a stale session cannot authorise a new code |
 
 ### How other Albedo services use auth
 
@@ -316,7 +320,10 @@ The Albedo Auth service is organized as a multi-module Gradle project:
 - User requests a reset via `/public/user/{username}/reset-password`.
 - `auth-api` generates a secure token and saves a `PasswordChangeRequest`.
 - A notification is sent via the active provider (e.g., Email, SMS, or Log).
-- User completes the reset by providing a new password and the token to `/public/change-password/`.
+- User completes the reset by providing a new password and the token to `/public/change-password/`. The token works
+  once and only within `app.auth.password-reset-token-ttl`; the reset expires the account's other open tokens,
+  deletes all its stored authorizations (refresh tokens stop working) and expires its login sessions, exactly like
+  `PUT /user/me/password`. Access tokens already issued stay valid until they expire.
 
 ## Controllers & Endpoints
 
