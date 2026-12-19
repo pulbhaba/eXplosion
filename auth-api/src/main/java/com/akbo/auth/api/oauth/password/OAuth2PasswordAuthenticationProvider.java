@@ -5,6 +5,7 @@ import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.core.*;
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
@@ -17,6 +18,7 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 
+import java.security.Principal;
 import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -139,6 +141,8 @@ public class OAuth2PasswordAuthenticationProvider implements AuthenticationProvi
                         .principalName(userAuth.getName())
                         .authorizationGrantType(AuthorizationGrantType.PASSWORD)
                         .authorizedScopes(authorizedScopes)
+                        // The refresh-token grant rebuilds the access token from this attribute
+                        .attribute(Principal.class.getName(), toStoredPrincipal(userAuth))
                         .token(accessToken);
         if (refreshToken != null) {
             authorizationBuilder.refreshToken(refreshToken);
@@ -156,6 +160,20 @@ public class OAuth2PasswordAuthenticationProvider implements AuthenticationProvi
     @Override
     public boolean supports(final Class<?> authentication) {
         return OAuth2PasswordAuthenticationToken.class.isAssignableFrom(authentication);
+    }
+
+    /**
+     * The principal is persisted with the authorization and read back through a restricted
+     * deserialisation allowlist, so keep only the username and plain authorities: no credentials
+     * and no JPA entity.
+     */
+    private static Authentication toStoredPrincipal(final Authentication userAuth) {
+        List<SimpleGrantedAuthority> authorities =
+                userAuth.getAuthorities().stream()
+                        .map(authority -> new SimpleGrantedAuthority(authority.getAuthority()))
+                        .toList();
+        return UsernamePasswordAuthenticationToken.authenticated(
+                userAuth.getName(), null, authorities);
     }
 
     private Authentication getAuthenticatedClient(

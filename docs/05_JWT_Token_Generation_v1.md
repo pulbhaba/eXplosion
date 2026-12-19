@@ -49,7 +49,8 @@ grant_type=password&username=reader01&password=P%40ssw0rd123&scope=read%20write
 
 The endpoint follows OAuth 2.0 error semantics, e.g.:
 
-- `invalid_grant`: Wrong username or password.
+- `invalid_grant`: Wrong username or password, an expired or revoked refresh token, or a refresh for an account
+  that was deleted, disabled, locked, or expired (account or credentials).
 - `invalid_client`: Missing or invalid client credentials.
 - `invalid_scope`: Requested scope is not registered on the client.
 
@@ -60,6 +61,14 @@ JWT access tokens produced by the server contain:
 - **Header:** `alg` (`RS256`), `typ` (`JWT`), `kid` (identifier of the active RSA key).
 - **Payload Claims:** Standard claims (`iss`, `sub`, `aud`, `exp`, `iat`, `jti`) and granted scopes under `scope`.
 - **Signature:** RS256 signature generated from a 2048-bit RSA key that is rotated at startup.
+
+The `roles` claim (for example `["ROLE_EDITOR", "ROLE_USER"]`) is read from the database each time an access
+token is issued, including on the `refresh_token` grant. A role change such as an approved promotion therefore
+appears in the next refreshed access token without a new login; access tokens issued earlier keep their roles
+until they expire.
+
+Access tokens issued by the `refresh_token` and `authorization_code` grants carry `scope` as a JSON array and
+omit `client_id`; password-grant tokens carry `scope` as a space-delimited string.
 
 Tokens are issued by the configured issuer (`app.auth.issuer`, default `http://localhost:8080`).
 

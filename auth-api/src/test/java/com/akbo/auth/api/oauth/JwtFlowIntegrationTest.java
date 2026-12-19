@@ -7,6 +7,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import com.akbo.auth.api.service.UserService;
+import com.akbo.auth.dao.entity.User;
+import com.akbo.auth.dao.entity.UserRole;
+import com.akbo.auth.dao.repository.UserRepository;
 import com.akbo.auth.dto.Role;
 import com.akbo.auth.dto.UserDto;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -16,11 +19,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.Set;
 
@@ -36,6 +41,7 @@ class JwtFlowIntegrationTest {
     @Autowired UserService userService;
     @Autowired ObjectMapper objectMapper;
     @Autowired JwtDecoder jwtDecoder;
+    @Autowired UserRepository userRepository;
 
     @BeforeEach
     void setUp() {
@@ -188,7 +194,8 @@ class JwtFlowIntegrationTest {
         admin.setRoles(Set.of(Role.ROLE_ADMIN));
         userService.createUser(admin);
 
-        String userAccessToken = issueAccessToken("testuser");
+        Map<String, Object> userTokens = issueTokens("testuser");
+        String userAccessToken = (String) userTokens.get("access_token");
         MvcResult requestResult =
                 mockMvc.perform(
                                 post("/user/role-requests")
@@ -235,9 +242,164 @@ class JwtFlowIntegrationTest {
         assertThat(
                 jwtDecoder.decode(refreshedUserAccessToken).getClaimAsStringList("roles"),
                 hasItem("ROLE_EDITOR"));
+
+        // The session opened before the approval picks the role up on its next refresh
+        Map<String, Object> refreshed = refresh((String) userTokens.get("refresh_token"));
+        assertThat(
+                jwtDecoder
+                        .decode((String) refreshed.get("access_token"))
+                        .getClaimAsStringList("roles"),
+                contains("ROLE_EDITOR", "ROLE_USER"));
+    }
+
+    @Test
+    void refreshGrant_afterPasswordGrant_returnsNewAccessToken() throws Exception {
+        Map<String, Object> tokens = issueTokens("testuser");
+        String accessToken = (String) tokens.get("access_token");
+        String refreshToken = (String) tokens.get("refresh_token");
+        assertThat(refreshToken, not(emptyOrNullString()));
+
+        Map<String, Object> refreshed = refresh(refreshToken);
+        String refreshedAccessToken = (String) refreshed.get("access_token");
+
+        assertThat(refreshedAccessToken, not(emptyOrNullString()));
+        assertThat(refreshedAccessToken, not(equalTo(accessToken)));
+        assertThat(refreshed.get("refresh_token"), notNullValue());
+
+        Jwt original = jwtDecoder.decode(accessToken);
+        Jwt renewed = jwtDecoder.decode(refreshedAccessToken);
+        assertThat(renewed.getSubject(), equalTo("testuser"));
+        assertThat(renewed.getClaimAsStringList("roles"), contains("ROLE_USER"));
+        assertThat(renewed.getIssuer(), equalTo(original.getIssuer()));
+        assertThat(renewed.getAudience(), equalTo(original.getAudience()));
+        assertThat(renewed.getId(), not(equalTo(original.getId())));
+
+        mockMvc.perform(
+                        get("/user/testuser")
+                                .header("Authorization", "Bearer " + refreshedAccessToken)
+                                .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username", equalTo("testuser")));
+    }
+
+    @Test
+    void refreshGrant_reflectsRoleChangedAfterLogin() throws Exception {
+        UserDto promoted = new UserDto();
+        promoted.setUsername("promoteduser");
+        promoted.setPassword("AdminPassword1!");
+        promoted.setEmailAddress("promoted@example.com");
+        promoted.setRoles(Set.of(Role.ROLE_USER));
+        userService.createUser(promoted);
+
+        Map<String, Object> tokens = issueTokens("promoteduser");
+        assertThat(
+                jwtDecoder
+                        .decode((String) tokens.get("access_token"))
+                        .getClaimAsStringList("roles"),
+                contains("ROLE_USER"));
+
+        User account = userRepository.findByUsername("promoteduser").orElseThrow();
+        account.getAuthorities().add(new UserRole(Role.ROLE_EDITOR));
+        userRepository.save(account);
+
+        Map<String, Object> refreshed = refresh((String) tokens.get("refresh_token"));
+
+        assertThat(
+                jwtDecoder
+                        .decode((String) refreshed.get("access_token"))
+                        .getClaimAsStringList("roles"),
+                contains("ROLE_EDITOR", "ROLE_USER"));
+    }
+
+    @Test
+    void refreshGrant_forDisabledAccount_isRejected() throws Exception {
+        String refreshToken = refreshTokenForNewUser("disableduser");
+
+        User account = userRepository.findByUsername("disableduser").orElseThrow();
+        account.setEnabled(false);
+        userRepository.save(account);
+
+        expectRefreshRejected(refreshToken);
+    }
+
+    @Test
+    void refreshGrant_forDeletedAccount_isRejected() throws Exception {
+        String refreshToken = refreshTokenForNewUser("deleteduser");
+
+        userService.deleteUser("deleteduser");
+
+        expectRefreshRejected(refreshToken);
+    }
+
+    @Test
+    void refreshGrant_forLockedAccount_isRejected() throws Exception {
+        String refreshToken = refreshTokenForNewUser("lockeduser");
+
+        User account = userRepository.findByUsername("lockeduser").orElseThrow();
+        account.setAccountNonLocked(false);
+        account.setLockedUntil(LocalDateTime.now().plusHours(1));
+        userRepository.save(account);
+
+        expectRefreshRejected(refreshToken);
+    }
+
+    @Test
+    void refreshGrant_forAccountWithExpiredCredentials_isRejected() throws Exception {
+        String refreshToken = refreshTokenForNewUser("expiredcredentialsuser");
+
+        User account = userRepository.findByUsername("expiredcredentialsuser").orElseThrow();
+        account.setCredentialsNonExpired(false);
+        userRepository.save(account);
+
+        expectRefreshRejected(refreshToken);
+    }
+
+    private String refreshTokenForNewUser(String username) throws Exception {
+        UserDto user = new UserDto();
+        user.setUsername(username);
+        user.setPassword("AdminPassword1!");
+        user.setEmailAddress(username + "@example.com");
+        user.setRoles(Set.of(Role.ROLE_USER));
+        userService.createUser(user);
+
+        String refreshToken = (String) issueTokens(username).get("refresh_token");
+        assertThat(refreshToken, not(emptyOrNullString()));
+        return refreshToken;
+    }
+
+    private void expectRefreshRejected(String refreshToken) throws Exception {
+        mockMvc.perform(
+                        post("/oauth2/token")
+                                .with(httpBasic("test-client", "test-secret"))
+                                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                                .accept(MediaType.APPLICATION_JSON)
+                                .param("grant_type", "refresh_token")
+                                .param("refresh_token", refreshToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error", equalTo("invalid_grant")));
+    }
+
+    private Map<String, Object> refresh(String refreshToken) throws Exception {
+        MvcResult result =
+                mockMvc.perform(
+                                post("/oauth2/token")
+                                        .with(httpBasic("test-client", "test-secret"))
+                                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                                        .accept(MediaType.APPLICATION_JSON)
+                                        .param("grant_type", "refresh_token")
+                                        .param("refresh_token", refreshToken))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.access_token", not(emptyOrNullString())))
+                        .andReturn();
+        return objectMapper.readValue(result.getResponse().getContentAsString(), Map.class);
     }
 
     private String issueAccessToken(String username) throws Exception {
+        return (String) issueTokens(username).get("access_token");
+    }
+
+    private Map<String, Object> issueTokens(String username) throws Exception {
+
         MvcResult tokenResult =
                 mockMvc.perform(
                                 post("/oauth2/token")
@@ -253,7 +415,6 @@ class JwtFlowIntegrationTest {
                         .andReturn();
 
         String responseContent = tokenResult.getResponse().getContentAsString();
-        Map<String, Object> responseMap = objectMapper.readValue(responseContent, Map.class);
-        return (String) responseMap.get("access_token");
+        return objectMapper.readValue(responseContent, Map.class);
     }
 }
