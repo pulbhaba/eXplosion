@@ -1,0 +1,27 @@
+package com.akbo.auth.dto;
+
+import lombok.Data;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+/** An account as shown to administrators. It never carries the password or any other secret. */
+@Data
+public class AdminUserDto {
+    private Long id;
+    private String username;
+    private String firstName;
+    private String lastName;
+    private String emailAddress;
+
+    /** The roles the account holds, in a stable order. */
+    private List<Role> roles;
+
+    private boolean enabled;
+
+    /** Whether sign-in is currently blocked by the failed-login lockout. */
+    private boolean locked;
+
+    private LocalDateTime createdTime;
+    private LocalDateTime lastUpdatedTime;
+}

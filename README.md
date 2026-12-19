@@ -250,7 +250,8 @@ hold all three sets of rights.
   reader rights.
 
 Registration grants `ROLE_USER` only. An account becomes a writer when an admin approves its role request;
-approval adds `ROLE_EDITOR` and keeps the account's other roles. Only `ROLE_EDITOR` can be requested. Details are in
+approval adds `ROLE_EDITOR` and keeps the account's other roles. Only `ROLE_EDITOR` can be requested. An admin can also
+grant or revoke any of the three roles and enable or disable accounts under `/admin/users`. Details are in
 `docs/04_Roles_and_Permissions_v1.md`.
 
 ## Security Overview
@@ -287,6 +288,14 @@ Admin (`ROLE_ADMIN` only):
 - `GET /admin/promotions` — List role requests, optionally filtered by `status`
 - `POST /admin/promotions/{id}/approve` — Add `ROLE_EDITOR` to the requesting account
 - `POST /admin/promotions/{id}/reject` — Reject the request; roles are unchanged
+- `GET /admin/users` — List accounts; `query`, `role`, `enabled`, `page` and `size` parameters
+- `GET /admin/users/{username}` — Fetch one account (`AdminUserDto`)
+- `PUT /admin/users/{username}/roles/{role}` — Grant `ROLE_USER`, `ROLE_EDITOR` or `ROLE_ADMIN`
+- `DELETE /admin/users/{username}/roles/{role}` — Revoke a role
+- `PUT /admin/users/{username}/enabled` — Enable or disable the account with `{"enabled": true|false}`
+
+The last enabled `ROLE_ADMIN` account cannot be disabled or lose `ROLE_ADMIN` (`409`). Request and response details
+are in `docs/04_Roles_and_Permissions_v1.md`.
 
 Authorization Server (standard endpoints, base at `/oauth2` with issuer configured):
 

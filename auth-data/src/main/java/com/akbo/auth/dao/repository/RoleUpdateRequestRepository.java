@@ -12,6 +12,9 @@ public interface RoleUpdateRequestRepository extends JpaRepository<RoleUpdateReq
     boolean existsByUserUsernameAndRequestedRoleAndStatus(
             String username, Role requestedRole, RoleUpdateRequestStatus status);
 
+    List<RoleUpdateRequest> findByUserUsernameAndRequestedRoleAndStatus(
+            String username, Role requestedRole, RoleUpdateRequestStatus status);
+
     List<RoleUpdateRequest> findByUserUsernameOrderByCreatedTimeDesc(String username);
 
     List<RoleUpdateRequest> findByStatusOrderByCreatedTimeDesc(RoleUpdateRequestStatus status);
