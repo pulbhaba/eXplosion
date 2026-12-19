@@ -109,8 +109,8 @@ Tokens are issued by the configured issuer (`app.auth.issuer`, default `http://l
 - **Refresh Token TTL:** Configurable via `app.auth.refresh-token-ttl` (default 12 hours).
 - Refresh tokens are reusable (`reuseRefreshTokens=true`); set to false when stricter rotation is required.
 - Changing the password through `PUT /user/me/password` deletes every stored authorization of the account, so all
-  of its refresh tokens stop working at once. Access tokens are self-contained JWTs and stay valid until they
-  expire.
+  of its refresh tokens stop working at once, and expires its hosted-login sessions, so none of them can obtain a
+  new authorization code. Access tokens are self-contained JWTs and stay valid until they expire.
 
 ## Client Configuration
 

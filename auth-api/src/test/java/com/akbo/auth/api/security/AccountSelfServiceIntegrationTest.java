@@ -51,6 +51,8 @@ class AccountSelfServiceIntegrationTest {
 
     private static final String PASSWORD = "AdminPassword1!";
     private static final String NEW_PASSWORD = "Changed-Password2";
+    private static final java.util.concurrent.atomic.AtomicInteger REGISTRATION_ADDRESS =
+            new java.util.concurrent.atomic.AtomicInteger();
 
     @Autowired MockMvc mockMvc;
     @Autowired UserService userService;
@@ -152,6 +154,8 @@ class AccountSelfServiceIntegrationTest {
                 "{\"displayName\":\"123456789012345678901234567890123456789012345678901\"}",
                 "{\"displayName\":\"Tab\\tName\"}",
                 "{\"displayName\":\"Line\\nBreak\"}",
+                "{\"displayName\":\"admin\\u202Egnp.exe\\u200B\"}",
+                "{\"firstName\":\"Zero\\u200BWidth\"}",
                 "{\"emailAddress\":\"not-an-address\"}",
                 "{\"emailAddress\":\"\"}",
                 "{\"emailAddress\":null}",
@@ -191,6 +195,31 @@ class AccountSelfServiceIntegrationTest {
                                 .content("{\"displayName\":\"" + fifty + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.displayName", equalTo(fifty)));
+    }
+
+    @Test
+    void patch_fiftyEmojiAndZwjSequences_areStored() throws Exception {
+        createAccount("self-emoji", null, Role.ROLE_USER);
+        String token = accessToken("self-emoji");
+        // 50 code points, 100 UTF-16 units
+        String fiftyEmoji = "\uD83D\uDCDA".repeat(50);
+        String technologist = "Ink \uD83D\uDC69\u200D\uD83D\uDCBB";
+
+        for (String displayName : new String[] {fiftyEmoji, technologist}) {
+            mockMvc.perform(
+                            patch("/user/me")
+                                    .header("Authorization", bearer(token))
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(
+                                            objectMapper.writeValueAsString(
+                                                    Map.of("displayName", displayName))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.displayName", equalTo(displayName)));
+            assertThat(
+                    userRepository.findByUsername("self-emoji").orElseThrow().getDisplayName(),
+                    equalTo(displayName));
+        }
+        assertThat(nameClaim(accessToken("self-emoji")), equalTo(technologist));
     }
 
     @Test
@@ -361,7 +390,7 @@ class AccountSelfServiceIntegrationTest {
     @Test
     void registration_acceptsOptionalDisplayName() throws Exception {
         mockMvc.perform(
-                        post("/public/user/register")
+                        register()
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(
                                         """
@@ -381,7 +410,7 @@ class AccountSelfServiceIntegrationTest {
     @Test
     void registration_rejectsInvalidDisplayName() throws Exception {
         mockMvc.perform(
-                        post("/public/user/register")
+                        register()
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(
                                         """
@@ -398,9 +427,87 @@ class AccountSelfServiceIntegrationTest {
     }
 
     @Test
+    void registration_ofTakenUsername_isConflictWithoutAccountData() throws Exception {
+        createAccount("self-existing", "Existing Author", Role.ROLE_USER);
+
+        mockMvc.perform(
+                        register()
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                        {
+                                          "username": "self-existing",
+                                          "password": "AnotherPassword1!",
+                                          "emailAddress": "someone-new@example.com"
+                                        }
+                                        """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.statusCode", equalTo(409)))
+                .andExpect(jsonPath("$.message", equalTo("This username is not available.")))
+                .andExpect(jsonPath("$.username").doesNotExist())
+                .andExpect(jsonPath("$.emailAddress").doesNotExist())
+                .andExpect(jsonPath("$.displayName").doesNotExist())
+                .andExpect(jsonPath("$.roles").doesNotExist());
+    }
+
+    @Test
+    void registration_ofEmailUsedByAnotherAccount_isConflict() throws Exception {
+        createAccount("self-email-owner", null, Role.ROLE_USER);
+
+        mockMvc.perform(
+                        register()
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                        {
+                                          "username": "self-email-copier",
+                                          "password": "AdminPassword1!",
+                                          "emailAddress": "SELF-EMAIL-OWNER@example.com"
+                                        }
+                                        """))
+                .andExpect(status().isConflict());
+
+        assertThat(userService.userExists("self-email-copier"), equalTo(false));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "\"emailAddress\": \"not-an-address\"",
+                "\"emailAddress\": \" \"",
+                "\"emailAddress\": \"ok@example.com\", \"firstName\": \"Bad\\u202EName\"",
+                "\"emailAddress\": \"ok@example.com\", \"lastName\": \"%s\""
+            })
+    void registration_appliesTheProfileRules(final String fields) throws Exception {
+        String body =
+                "{\"username\": \"self-rules\", \"password\": \"AdminPassword1!\", "
+                        + fields.replace("%s", "x".repeat(101))
+                        + "}";
+
+        mockMvc.perform(register().contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest());
+
+        assertThat(userService.userExists("self-rules"), equalTo(false));
+    }
+
+    @Test
+    void registration_withoutEmailAddress_isBadRequest() throws Exception {
+        mockMvc.perform(
+                        register()
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                        {"username": "self-no-email", "password": "AdminPassword1!"}
+                                        """))
+                .andExpect(status().isBadRequest());
+
+        assertThat(userService.userExists("self-no-email"), equalTo(false));
+    }
+
+    @Test
     void registration_refusesReservedUsernameMe() throws Exception {
         mockMvc.perform(
-                        post("/public/user/register")
+                        register()
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(
                                         """
@@ -413,6 +520,17 @@ class AccountSelfServiceIntegrationTest {
                 .andExpect(status().isBadRequest());
 
         assertThat(userService.userExists("me"), equalTo(false));
+    }
+
+    /** Each registration from its own address, so the per-address rate limit never applies. */
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder register() {
+        String address = "10.9.0." + REGISTRATION_ADDRESS.incrementAndGet();
+        return post("/public/user/register")
+                .with(
+                        request -> {
+                            request.setRemoteAddr(address);
+                            return request;
+                        });
     }
 
     private void createAccount(

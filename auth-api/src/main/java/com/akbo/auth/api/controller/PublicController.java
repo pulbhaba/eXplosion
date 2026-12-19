@@ -53,6 +53,6 @@ public class PublicController {
         registration.setDisplayName(userDto.getDisplayName());
         registration.setEnabled(true);
         registration.setRoles(Set.of(Role.ROLE_USER));
-        return userService.createUser(registration);
+        return userService.registerUser(registration);
     }
 }

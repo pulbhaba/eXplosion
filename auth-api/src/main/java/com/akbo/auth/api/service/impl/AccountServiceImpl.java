@@ -20,7 +20,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.AuthenticatedPrincipal;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.session.SessionInformation;
+import org.springframework.security.core.session.SessionRegistry;
+import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -48,18 +52,21 @@ public class AccountServiceImpl implements AccountService {
     private final AuthenticationManager authenticationManager;
     private final JdbcTemplate jdbcTemplate;
     private final TransactionTemplate transactionTemplate;
+    private final SessionRegistry sessionRegistry;
 
     public AccountServiceImpl(
             final UserRepository userRepository,
             final PasswordEncoder passwordEncoder,
             @Lazy final AuthenticationManager authenticationManager,
             final JdbcTemplate jdbcTemplate,
-            final PlatformTransactionManager transactionManager) {
+            final PlatformTransactionManager transactionManager,
+            final SessionRegistry sessionRegistry) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.authenticationManager = authenticationManager;
         this.jdbcTemplate = jdbcTemplate;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.sessionRegistry = sessionRegistry;
     }
 
     @Override
@@ -121,6 +128,9 @@ public class AccountServiceImpl implements AccountService {
         PasswordPolicy.validate(request.getNewPassword());
         verifyCurrentPassword(username, request.getCurrentPassword());
 
+        // Before the change, so no live session can authorise a new code while it runs, and again
+        // after it for any session that signed in with the old password in the meantime
+        int expired = expireLoginSessions(username);
         final int revoked =
                 transactionTemplate.execute(
                         status -> {
@@ -132,10 +142,45 @@ public class AccountServiceImpl implements AccountService {
                             userRepository.save(user);
                             return jdbcTemplate.update(DELETE_AUTHORIZATIONS_SQL, username);
                         });
+        expired += expireLoginSessions(username);
         log.info(
-                "Account self-service: user={} action=change-password revokedAuthorizations={}",
+                "Account self-service: user={} action=change-password revokedAuthorizations={}"
+                        + " expiredSessions={}",
                 username,
-                revoked);
+                revoked,
+                expired);
+    }
+
+    /**
+     * Expires every hosted-login session (form or social login) of the account. The next request on
+     * such a session is logged out and sent to the login page, so it can no longer complete the
+     * authorization-code flow without the new password.
+     */
+    private int expireLoginSessions(final String username) {
+        int expired = 0;
+        for (Object principal : sessionRegistry.getAllPrincipals()) {
+            if (!username.equals(principalName(principal))) {
+                continue;
+            }
+            for (SessionInformation session : sessionRegistry.getAllSessions(principal, false)) {
+                session.expireNow();
+                expired++;
+            }
+        }
+        return expired;
+    }
+
+    private static String principalName(final Object principal) {
+        if (principal instanceof UserDetails userDetails) {
+            return userDetails.getUsername();
+        }
+        if (principal instanceof AuthenticatedPrincipal authenticated) {
+            return authenticated.getName();
+        }
+        if (principal instanceof java.security.Principal named) {
+            return named.getName();
+        }
+        return String.valueOf(principal);
     }
 
     private void verifyCurrentPassword(final String username, final String currentPassword) {

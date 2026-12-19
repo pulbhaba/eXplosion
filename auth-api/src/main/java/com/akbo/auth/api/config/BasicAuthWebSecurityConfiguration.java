@@ -24,6 +24,8 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.session.SessionRegistry;
+import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -40,6 +42,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
+import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -111,7 +114,10 @@ public class BasicAuthWebSecurityConfiguration {
 
     @Bean
     public SecurityFilterChain filterChain(
-            HttpSecurity http, ApplicationContext context, UserService userService)
+            HttpSecurity http,
+            ApplicationContext context,
+            UserService userService,
+            SessionRegistry sessionRegistry)
             throws Exception {
         // Form login authenticates through the chain's own manager (which also carries the JWT
         // resource-server provider), so register the user lookup on the chain. The lookup also
@@ -131,6 +137,12 @@ public class BasicAuthWebSecurityConfiguration {
                 .cors(withDefaults())
                 .httpBasic(withDefaults())
                 .formLogin(withDefaults())
+                // Track login sessions per account so a password change can end them
+                .sessionManagement(
+                        session ->
+                                session.maximumSessions(-1)
+                                        .sessionRegistry(sessionRegistry)
+                                        .expiredUrl("/login"))
                 .oauth2ResourceServer(
                         oauth2 ->
                                 oauth2.jwt(
@@ -156,6 +168,20 @@ public class BasicAuthWebSecurityConfiguration {
         }
 
         return http.build();
+    }
+
+    /**
+     * Login sessions (form and social login) by account. In memory, like the sessions themselves;
+     * {@link HttpSessionEventPublisher} removes a session once the container destroys it.
+     */
+    @Bean
+    public SessionRegistry sessionRegistry() {
+        return new SessionRegistryImpl();
+    }
+
+    @Bean
+    public HttpSessionEventPublisher httpSessionEventPublisher() {
+        return new HttpSessionEventPublisher();
     }
 
     @Bean

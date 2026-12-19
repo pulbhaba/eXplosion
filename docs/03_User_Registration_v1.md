@@ -70,12 +70,15 @@ Creates a new user using the supplied profile data.
 - **Role and account state:** Client-supplied `id`, `roles`, and `enabled` values are ignored. Public
   registration always creates an enabled `ROLE_USER` account; elevated roles are granted through admin
   approval or local operator provisioning.
-- **Success response:** `200 OK` with the stored `UserDto`. If the username already exists, the existing user is
-  returned unchanged; public callers cannot target an account by `id`.
-- **Display name:** optional `displayName` (pen name). It is trimmed, blank means unset, and when set it must be
-  1–50 characters without control characters; it can be changed later through `PATCH /user/me`.
-- **Failure behaviour:** Weak passwords and invalid display names are rejected with `400 Bad Request` before
-  persistence, as are usernames equal to a registered OAuth client id and the reserved username `me`.
+- **Success response:** `200 OK` with the stored `UserDto`. Public callers cannot target an account by `id`.
+- **Profile fields:** the same rules as `PATCH /user/me` (see `04_Roles_and_Permissions_v1.md#account-self-service`).
+  `emailAddress` is required. `displayName` (pen name), `firstName` and `lastName` are optional; values are trimmed
+  and blank means unset. `displayName` is 1–50 characters, names at most 100, and none may contain control or
+  invisible formatting characters.
+- **Failure behaviour:** `400 Bad Request` before persistence for a missing username, a weak password, an invalid
+  profile field, a username equal to a registered OAuth client id, or the reserved username `me`. `409 Conflict`
+  with a generic message when the username is taken or the email address is used by another account (compared
+  case-insensitively). Neither response includes any data of the existing account.
 
 Example request:
 

@@ -14,9 +14,11 @@ Stores user profile information.
 - `email_address` (VARCHAR): User's email address.
 - `first_name` (VARCHAR): User's first name.
 - `last_name` (VARCHAR): User's last name.
-- `display_name` (VARCHAR(50), nullable): Optional pen name, issued as the access token's `name` claim. Added by
-  `ddl-auto=update` on an existing database as a nullable column (also `display_name` and `display_name_mod` on the
-  `users_aud` audit table); existing rows keep their data and start with no display name.
+- `display_name` (VARCHAR(200), nullable): Optional pen name, issued as the access token's `name` claim. The
+  application allows 50 Unicode code points; the column is wider so the value also fits databases that count UTF-16
+  units. The MySQL schema must use `utf8mb4` so names outside the Basic Multilingual Plane (emoji) can be stored.
+  Added by `ddl-auto=update` on an existing database as a nullable column (also `display_name` and
+  `display_name_mod` on the `users_aud` audit table); existing rows keep their data and start with no display name.
 - `phone_number` (VARCHAR): User's phone number.
 - `enabled` (BIT): Account status.
 - `account_non_expired` (BIT): Whether the account has expired.

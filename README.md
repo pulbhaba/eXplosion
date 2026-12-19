@@ -276,7 +276,8 @@ Public (no auth):
 
 - `POST /public/change-password/` — Change password given a `PasswordChangeDto`
 - `GET /public/user/{username}/reset-password` — Initiate a password reset (sends notification)
-- `POST /public/user/register` — Register a new user with `UserDto`
+- `POST /public/user/register` — Register a new user with `UserDto` (`emailAddress` required; `409` if the username
+  or email address is taken)
 
 User (any authenticated account):
 

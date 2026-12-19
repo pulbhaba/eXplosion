@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import com.akbo.auth.api.service.UserService;
 import com.akbo.auth.dao.entity.User;
@@ -48,6 +49,7 @@ class MobilePkceIntegrationTest {
     private static final String CLIENT_ID = "albedo-mobile";
     private static final String REDIRECT_URI = "org.akbo.albedo.novels:/oauth2redirect";
     private static final String PASSWORD = "AdminPassword1!";
+    private static final String NEW_PASSWORD = "Changed-Password2";
     private static final String VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 
     @Autowired MockMvc mockMvc;
@@ -56,6 +58,7 @@ class MobilePkceIntegrationTest {
     @Autowired JwtDecoder jwtDecoder;
     @Autowired UserRepository userRepository;
     @Autowired RegisteredClientRepository registeredClientRepository;
+    @Autowired org.springframework.security.core.session.SessionRegistry sessionRegistry;
 
     private static java.util.TimeZone originalTimeZone;
 
@@ -247,6 +250,45 @@ class MobilePkceIntegrationTest {
     }
 
     @Test
+    void passwordChange_revokesRefreshTokensFromThePkceFlow() throws Exception {
+        createMobileAccount("mobilepassword");
+        MockHttpSession session = login("10.0.0.9", "mobilepassword", PASSWORD);
+        Map<String, Object> tokens =
+                exchange(authorizeAndGetCode(session, challenge()), VERIFIER, 200);
+
+        changePassword((String) tokens.get("access_token"));
+
+        Map<String, Object> refused = refresh((String) tokens.get("refresh_token"), 400);
+        assertThat(refused.get("error"), equalTo("invalid_grant"));
+    }
+
+    @Test
+    void passwordChange_endsLoginSessionsEstablishedBeforeIt() throws Exception {
+        createMobileAccount("mobilesession");
+        MockHttpSession firstDevice = login("10.0.0.10", "mobilesession", PASSWORD);
+        MockHttpSession secondDevice = login("10.0.0.11", "mobilesession", PASSWORD);
+        Map<String, Object> tokens =
+                exchange(authorizeAndGetCode(firstDevice, challenge()), VERIFIER, 200);
+
+        assertThat(sessionRegistry.getAllPrincipals().toString(), containsString("mobilesession"));
+        changePassword((String) tokens.get("access_token"));
+
+        // Neither session can complete the authorization-code flow any more
+        for (MockHttpSession session : new MockHttpSession[] {firstDevice, secondDevice}) {
+            MvcResult result =
+                    mockMvc.perform(authorizeRequest(challenge()).session(session))
+                            .andExpect(status().is3xxRedirection())
+                            .andReturn();
+            assertThat(result.getResponse().getRedirectedUrl(), not(startsWith(REDIRECT_URI)));
+            assertThat(session.isInvalid(), equalTo(true));
+        }
+
+        // Signing in again with the new password works
+        MockHttpSession fresh = login("10.0.0.12", "mobilesession", NEW_PASSWORD);
+        exchange(authorizeAndGetCode(fresh, challenge()), VERIFIER, 200);
+    }
+
+    @Test
     void revoke_withoutClientSecret_invalidatesRefreshToken() throws Exception {
         MockHttpSession session = login("10.0.0.7", "mobileuser", PASSWORD);
         Map<String, Object> tokens =
@@ -316,6 +358,29 @@ class MobilePkceIntegrationTest {
     }
 
     // --- helpers -------------------------------------------------------------------------
+
+    private void createMobileAccount(String username) {
+        UserDto user = new UserDto();
+        user.setUsername(username);
+        user.setPassword(PASSWORD);
+        user.setEmailAddress(username + "@example.com");
+        user.setRoles(Set.of(Role.ROLE_USER));
+        userService.createUser(user);
+    }
+
+    private void changePassword(String accessToken) throws Exception {
+        mockMvc.perform(
+                        put("/user/me/password")
+                                .header("Authorization", "Bearer " + accessToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"currentPassword\":\""
+                                                + PASSWORD
+                                                + "\",\"newPassword\":\""
+                                                + NEW_PASSWORD
+                                                + "\"}"))
+                .andExpect(status().isNoContent());
+    }
 
     private MockHttpSession login(String address, String username, String password)
             throws Exception {

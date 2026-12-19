@@ -82,7 +82,10 @@ password and its hash are never included.
 The display name (pen name) is the account's public name: it is issued as the access token's `name` claim (see
 `05_JWT_Token_Generation_v1.md`) and shown, for example, as a novel's author. It is optional and not unique. The
 value is trimmed; a blank value means unset. When set it is 1–50 characters (Unicode code points) and must not
-contain control characters or line/paragraph separators.
+contain control characters, line/paragraph separators, lone surrogates or invisible format characters (bidi
+embeddings, overrides and isolates, zero-width spaces, the byte-order mark). A zero-width joiner is allowed only
+between two visible characters, so emoji sequences work. The same character rules apply to `firstName`, `lastName`
+and `emailAddress`.
 
 ### GET `/user/me`
 
@@ -93,13 +96,14 @@ Returns the caller's `AccountDto`. `404 Not Found` if the account behind the tok
 Partial update of `displayName`, `firstName`, `lastName` and `emailAddress`; returns the updated `AccountDto`.
 
 - A field left out is unchanged. `displayName`, `firstName` and `lastName` sent as `null` or blank are cleared.
-- Values are trimmed. `firstName` and `lastName` are at most 100 characters without control characters.
+- Values are trimmed. `firstName` and `lastName` are at most 100 characters.
 - `emailAddress` cannot be cleared; it must look like an address (`local@domain`, no spaces, at most 254
   characters).
 - `400 Bad Request` for any invalid value or for any other field, such as `username`, `roles` or `password`; nothing
   is changed.
-- `409 Conflict` when `emailAddress` is already used by another account (compared case-insensitively). The check is
-  made here only; registration does not enforce unique email addresses and no database constraint exists.
+- `409 Conflict` when `emailAddress` is already used by another account (compared case-insensitively). Registration applies
+  the same check. There is no database constraint, so addresses duplicated before this check existed are kept, and
+  two simultaneous requests could still both succeed.
 
 ```json
 {"displayName": "Night Owl", "emailAddress": "owl@example.com"}
@@ -113,10 +117,15 @@ Request body `{"currentPassword": "...", "newPassword": "..."}`. Returns `204 No
   least 12 characters, no whitespace, an uppercase and a lowercase letter, a digit and a symbol).
 - `403 Forbidden` when `currentPassword` is wrong, or the account is locked or disabled. A wrong current password
   counts as a failed sign-in for the account lockout.
-- On success the new password is stored with the configured `PasswordEncoder` and every stored OAuth2 authorization
-  of the account is deleted: all of its refresh tokens stop working, on every device. Access tokens already issued,
-  including the one used for this call, stay valid until they expire (`app.auth.access-token-ttl`); the client
-  should sign in again with the new password.
+- On success the new password is stored with the configured `PasswordEncoder`, and the account is signed out
+  everywhere it can renew access:
+  - every stored OAuth2 authorization of the account is deleted, so all of its refresh tokens (password,
+    authorization-code and mobile PKCE) stop working;
+  - every hosted-login session of the account (form or social login) is expired. The next request on such a
+    session is logged out and redirected to `/login`, so it cannot obtain a new authorization code without the new
+    password. Sessions are tracked in memory per instance, like the sessions themselves.
+- Access tokens already issued, including the one used for this call, stay valid until they expire
+  (`app.auth.access-token-ttl`); the client should sign in again with the new password.
 
 ## Role requests
 
