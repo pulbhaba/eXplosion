@@ -24,7 +24,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Scanner images are pinned by digest; update tag and digest together.
+  # Scanner images are pinned by digest, and the third-party Gradle action by
+  # commit SHA; update the version and pin together.
   TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
   GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
 
@@ -174,7 +175,7 @@ jobs:
           java-version: '21'
 
       - name: Generate and submit dependency graph
-        uses: gradle/actions/dependency-submission@v6
+        uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-provider: basic
           dependency-graph: generate-and-submit

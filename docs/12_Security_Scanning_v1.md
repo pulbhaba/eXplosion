@@ -25,6 +25,8 @@ Why these tools:
 - Trivy and gitleaks run from their official container images pinned by
   digest instead of third-party wrapper actions, so a moved action tag cannot
   change what runs. Update the tag and digest together in the workflow `env`.
+  The third-party `gradle/actions` action is pinned by commit SHA for the same
+  reason; GitHub-owned actions use major tags like `auth-ci.yml`.
 - The gitleaks CLI is MIT licensed. The `gitleaks/gitleaks-action` wrapper
   needs a license key for organization-owned repositories, so it is not used.
 - Pull request runs do not submit the dependency graph, because that needs a
