@@ -20,7 +20,7 @@ This repository is organized as a Gradle multi-module project.
 
 ## Key Features
 
-- Spring Boot 3.3.x, Java 21
+- Spring Boot 3.3.x, Java 17
 - OAuth2 Authorization Server (`spring-security-oauth2-authorization-server:1.3.x`)
 - Bearer-token JSON API under `/user/**` and `/admin/**`; `/public/**` is open
 - Token lifetimes and OAuth2 client registration configurable via properties/env vars
@@ -30,7 +30,8 @@ This repository is organized as a Gradle multi-module project.
 
 ## Prerequisites
 
-- Java 21 (Gradle toolchain is configured and can provision JDK 21 automatically)
+- JDK 17. The Gradle toolchain targets Java 17 and does not download a JDK, so Gradle must find a JDK 17 installation
+  (for example through `JAVA_HOME` or a standard install location).
 - Gradle (wrapper included)
 - MySQL 8.x running locally with a database named `auth` and credentials configured (see Configuration)
 
@@ -80,17 +81,58 @@ From the project root, run the API app:
 
 The application starts by default on `http://localhost:8080`.
 
-For the shared MySQL and auth-api Docker Compose stack, use the
+This needs a local MySQL server with the `auth` database (see Prerequisites).
+
+### Run with Docker Compose
+
+The local Docker Compose stack lives in the
 [`albedo-infrastructure`](https://github.com/pulbhaba/albedo-infrastructure)
-repository. From the workspace root, start it with:
+repository, so this repository has no Compose file of its own. The stack runs
+MySQL, auth-api, novels-api, and the frontend. It builds auth-api from
+`auth-api/Dockerfile` in the sibling `backend/auth` checkout, so keep the
+workspace layout with `infrastructure/` and `backend/auth/` side by side.
+
+From the workspace root:
 
 ```
 cd infrastructure
-docker compose up -d
+cp .env.example .env
+docker compose up --build -d
 ```
 
-The infrastructure compose file builds auth-api from the sibling
-`backend/auth` checkout.
+- Environment variables: `.env.example` lists every setting with development
+  defaults, and the infrastructure README describes each one under
+  "Local development configuration". For auth-api these are
+  `SPRING_PROFILES_ACTIVE` (default `dev`), `SPRING_DATASOURCE_URL`,
+  `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `AUTH_HOST_PORT`,
+  `AUTH_ISSUER` (passed to auth as `APP_AUTH_ISSUER`), the `APP_AUTH_CLIENT_*`
+  web client settings, and the `APP_AUTH_MOBILE_*` PKCE client settings. They
+  map to the properties in [Configuration](#configuration).
+- Database initialization: the MySQL container creates the `auth` database on
+  its first start and keeps it in the `mysql-data` volume. auth-api waits for
+  the MySQL health check, then creates its tables on startup
+  (`spring.jpa.hibernate.ddl-auto=update` plus the OAuth2 schema scripts), and
+  inserts the roles and the OAuth2 clients when they are missing. No manual SQL
+  is needed.
+- Signing key: with the `dev` profile, auth-api generates a JWT signing key on
+  the first start at `/app/data/jwt-signing-key.pem` and keeps it in the
+  `auth-data` volume, so tokens stay valid when the container is recreated.
+  `docker compose down --volumes` deletes the database and the key.
+- To rebuild auth-api after changing code here, run
+  `docker compose up --build -d auth-api` from `infrastructure/`.
+
+Smoke check, with the default `AUTH_HOST_PORT=8080`:
+
+```
+docker compose ps
+curl -s http://localhost:8080/oauth2/jwks
+curl -s -u albedo-client:albedo-secret -d 'grant_type=client_credentials' -d 'scope=read' \
+  http://localhost:8080/oauth2/token
+```
+
+`docker compose ps` shows `albedo-mysql` as healthy and `auth-api` as running.
+The JWKS endpoint returns one RSA key, and the token request returns an
+`access_token`. Create an admin account with `local-user` as described below.
 
 On startup, roles from `auth-client`'s `Role` enum are inserted via a `CommandLineRunner` (`AuthApplication`).
 
@@ -461,7 +503,8 @@ See the `docs/` directory for detailed guides:
 
 ## Remaining Tasks
 
-See `REMAINING_TASKS.md` for a list of pending tasks and future improvements.
+Pending tasks and future improvements are tracked as
+[GitHub issues](https://github.com/pulbhaba/albedo-auth/issues).
 
 ## License
 
@@ -469,8 +512,12 @@ This project is licensed under the terms of the `LICENSE` file included in this 
 
 ## Environment & Compatibility
 
-- Java 21 is required. The Gradle toolchain in the root `build.gradle` enforces and can provision JDK 21 automatically:
-    - `java.toolchain.languageVersion = JavaLanguageVersion.of(21)` for all subprojects.
+- Java 17 is required. The root `build.gradle` sets the toolchain for all subprojects:
+    - `java.toolchain.languageVersion = JavaLanguageVersion.of(17)`.
+    - No toolchain resolver is configured, so a JDK 17 must be installed where Gradle can find it. Gradle itself may
+      run on a newer JDK (CI runs it on JDK 21) and still compiles and tests with the JDK 17 toolchain.
+- The container image (`auth-api/Dockerfile`) builds with `eclipse-temurin:17-jdk` and runs on
+  `eclipse-temurin:17-jre`.
 - Spring Boot 3.3.x baseline. Notable implications compared to older Boot 2.x line:
     - Jakarta namespace (`jakarta.*`) for JPA/Servlet APIs.
     - Spring Authorization Server upgraded to 1.3.x.
