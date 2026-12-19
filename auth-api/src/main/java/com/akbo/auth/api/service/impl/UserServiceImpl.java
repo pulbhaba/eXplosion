@@ -5,10 +5,10 @@ import com.akbo.auth.dao.entity.User;
 import com.akbo.auth.dao.entity.UserRole;
 import com.akbo.auth.dao.repository.UserRepository;
 import com.akbo.auth.dto.UserDto;
-import com.akbo.auth.exception.BadRequestException;
 import com.akbo.auth.exception.ConflictException;
 import com.akbo.auth.util.AccountFieldPolicy;
 import com.akbo.auth.util.PasswordPolicy;
+import com.akbo.auth.util.UsernamePolicy;
 import lombok.RequiredArgsConstructor;
 import org.modelmapper.ModelMapper;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -29,30 +29,28 @@ public class UserServiceImpl implements UserService {
     private final PasswordEncoder passwordEncoder;
     private final ModelMapper modelMapper;
 
-    static final String USERNAME_NOT_AVAILABLE = "This username is not available.";
+    static final String USERNAME_NOT_AVAILABLE = UsernamePolicy.NOT_AVAILABLE_MESSAGE;
     static final String EMAIL_IN_USE = "This email address is already used by another account.";
 
     /**
-     * Public self-registration. Applies the same profile rules as {@code PATCH /user/me} and never
-     * reveals an existing account: a taken username or email address is a {@code 409} with a
-     * generic message.
+     * Public self-registration. Applies the {@link UsernamePolicy} and the same profile rules as
+     * {@code PATCH /user/me}, and never reveals an existing account: a taken username (ignoring
+     * case) or email address is a {@code 409} with a generic message.
      */
     @Override
     @Transactional
     public UserDto registerUser(final UserDto registration) {
-        if (registration.getUsername() == null || registration.getUsername().isBlank()) {
-            throw new BadRequestException("username is required.");
-        }
+        final String username = UsernamePolicy.validate(registration.getUsername());
         PasswordPolicy.validate(registration.getPassword());
         final User newUser = new User();
-        newUser.setUsername(registration.getUsername());
+        newUser.setUsername(username);
         newUser.setDisplayName(AccountFieldPolicy.displayName(registration.getDisplayName()));
         newUser.setFirstName(
                 AccountFieldPolicy.personName("firstName", registration.getFirstName()));
         newUser.setLastName(AccountFieldPolicy.personName("lastName", registration.getLastName()));
         newUser.setEmailAddress(AccountFieldPolicy.emailAddress(registration.getEmailAddress()));
 
-        if (userRepository.findByUsername(newUser.getUsername()).isPresent()) {
+        if (userRepository.existsByUsernameIgnoreCase(username)) {
             throw new ConflictException(USERNAME_NOT_AVAILABLE);
         }
         if (userRepository.existsByEmailAddressIgnoreCase(newUser.getEmailAddress())) {
@@ -86,6 +84,10 @@ public class UserServiceImpl implements UserService {
 
         if (Objects.nonNull(existingUser)) return mapToDto(existingUser);
 
+        UsernamePolicy.validate(user.getUsername());
+        if (userRepository.existsByUsernameIgnoreCase(user.getUsername())) {
+            throw new ConflictException(USERNAME_NOT_AVAILABLE);
+        }
         final User newUser = new User();
         newUser.setUsername(user.getUsername());
         newUser.setFirstName(user.getFirstName());

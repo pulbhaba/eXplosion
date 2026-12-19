@@ -7,6 +7,7 @@ import com.akbo.auth.dao.repository.UserRoleRepository;
 import com.akbo.auth.dto.Role;
 import com.akbo.auth.exception.BadRequestException;
 import com.akbo.auth.util.PasswordPolicy;
+import com.akbo.auth.util.UsernamePolicy;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,10 +41,10 @@ public class LocalUserCommandService {
             final String firstName,
             final String lastName,
             final boolean enabled) {
-        validateUsername(username);
+        validateNewUsername(username);
         validatePassword(password);
 
-        if (userRepository.findByUsername(username).isPresent()) {
+        if (userRepository.existsByUsernameIgnoreCase(username)) {
             throw duplicateUser(username);
         }
 
@@ -80,6 +81,20 @@ public class LocalUserCommandService {
     private void validateUsername(final String username) {
         if (username == null || username.isBlank()) {
             throw new LocalUserCliException("Username cannot be blank.");
+        }
+    }
+
+    /**
+     * New accounts must meet the {@link UsernamePolicy}. Enabling and disabling only need a
+     * non-blank name, so accounts created before the policy can still be managed.
+     */
+    private void validateNewUsername(final String username) {
+        validateUsername(username);
+        if (UsernamePolicy.isReserved(username)) {
+            throw new LocalUserCliException("Username is reserved: " + username + ".");
+        }
+        if (!UsernamePolicy.isValid(username)) {
+            throw new LocalUserCliException("Invalid username: " + UsernamePolicy.INVALID_MESSAGE);
         }
     }
 

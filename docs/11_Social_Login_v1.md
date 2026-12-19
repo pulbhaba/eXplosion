@@ -44,7 +44,7 @@ spring.security.oauth2.client.registration.google.scope=openid,profile,email
 2. **Provider Authentication**: The user is redirected to the social provider (e.g., Google) to authenticate and authorize the application.
 3. **Callback**: The provider redirects back to Albedo Auth with an authorization code.
 4. **Token Exchange**: Albedo Auth exchanges the code for an access token and retrieves the user's profile.
-5. **User Mapping**: Albedo Auth maps the social profile to a local `User` entity. If the user does not exist, a new record is created.
+5. **User Mapping**: Albedo Auth maps the social profile to a local `User` entity. If the user does not exist, a new record is created with the provider email address as its username. These usernames are exempt from the local [username policy](03_User_Registration_v1.md#username-policy).
 6. **Session/Token Issuance**: A local session is established, or an OAuth2 token is issued to the client.
 
 ## Implementation Details

@@ -451,6 +451,84 @@ class AccountSelfServiceIntegrationTest {
     }
 
     @Test
+    void registration_ofUsernameDifferingOnlyInCase_isConflict() throws Exception {
+        createAccount("self-cased", null, Role.ROLE_USER);
+
+        mockMvc.perform(
+                        register()
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                        {
+                                          "username": "Self-Cased",
+                                          "password": "AnotherPassword1!",
+                                          "emailAddress": "cased@example.com"
+                                        }
+                                        """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message", equalTo("This username is not available.")));
+
+        assertThat(userService.userExists("Self-Cased"), equalTo(false));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "ab",
+                "self name",
+                "self/name",
+                "self%2Fname",
+                "self;name",
+                "self\\name",
+                "self..name",
+                "self.",
+                ".self",
+                "_self",
+                "sélf",
+                "self@example.com"
+            })
+    void registration_ofUsernameOutsidePolicy_isBadRequest(final String username) throws Exception {
+        mockMvc.perform(
+                        register()
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        objectMapper.writeValueAsString(
+                                                Map.of(
+                                                        "username",
+                                                        username,
+                                                        "password",
+                                                        "AdminPassword1!",
+                                                        "emailAddress",
+                                                        "policy@example.com"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(
+                        jsonPath(
+                                "$.message",
+                                equalTo(com.akbo.auth.util.UsernamePolicy.INVALID_MESSAGE)));
+
+        assertThat(userService.userExists(username), equalTo(false));
+    }
+
+    @Test
+    void registration_acceptsUsernameAtPolicyLimits() throws Exception {
+        String username = "a1." + "b".repeat(26) + "_-9";
+        mockMvc.perform(
+                        register()
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        objectMapper.writeValueAsString(
+                                                Map.of(
+                                                        "username",
+                                                        username,
+                                                        "password",
+                                                        "AdminPassword1!",
+                                                        "emailAddress",
+                                                        "limits@example.com"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username", equalTo(username)));
+    }
+
+    @Test
     void registration_ofEmailUsedByAnotherAccount_isConflict() throws Exception {
         createAccount("self-email-owner", null, Role.ROLE_USER);
 
@@ -504,22 +582,25 @@ class AccountSelfServiceIntegrationTest {
         assertThat(userService.userExists("self-no-email"), equalTo(false));
     }
 
-    @Test
-    void registration_refusesReservedUsernameMe() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"me", "ME", "api", "Users", "oauth2", "null"})
+    void registration_refusesReservedUsername(final String username) throws Exception {
         mockMvc.perform(
                         register()
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(
-                                        """
-                                        {
-                                          "username": "me",
-                                          "password": "AdminPassword1!",
-                                          "emailAddress": "me@example.com"
-                                        }
-                                        """))
-                .andExpect(status().isBadRequest());
+                                        objectMapper.writeValueAsString(
+                                                Map.of(
+                                                        "username",
+                                                        username,
+                                                        "password",
+                                                        "AdminPassword1!",
+                                                        "emailAddress",
+                                                        "me@example.com"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", equalTo("This username is not available.")));
 
-        assertThat(userService.userExists("me"), equalTo(false));
+        assertThat(userService.userExists(username), equalTo(false));
     }
 
     /** Each registration from its own address, so the per-address rate limit never applies. */
