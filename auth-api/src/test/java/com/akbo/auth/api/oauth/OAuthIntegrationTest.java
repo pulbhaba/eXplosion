@@ -35,6 +35,17 @@ class OAuthIntegrationTest {
     }
 
     @Test
+    void jwksEndpoint_publishesOnlyPublicRsaKeysWithThumbprintKid() throws Exception {
+        mockMvc.perform(get("/oauth2/jwks").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.keys.length()").value(1))
+                .andExpect(jsonPath("$.keys[0].kty").value("RSA"))
+                .andExpect(jsonPath("$.keys[0].use").value("sig"))
+                .andExpect(jsonPath("$.keys[0].kid").value(matchesPattern("[A-Za-z0-9_-]{43}")))
+                .andExpect(jsonPath("$.keys[0].d").doesNotExist());
+    }
+
+    @Test
     void tokenEndpoint_clientCredentials_unauthorized_invalidClient() throws Exception {
         mockMvc.perform(
                         post("/oauth2/token")

@@ -60,7 +60,8 @@ JWT access tokens produced by the server contain:
 
 - **Header:** `alg` (`RS256`), `typ` (`JWT`), `kid` (identifier of the active RSA key).
 - **Payload Claims:** Standard claims (`iss`, `sub`, `aud`, `exp`, `iat`, `jti`) and granted scopes under `scope`.
-- **Signature:** RS256 signature generated from a 2048-bit RSA key that is rotated at startup.
+- **Signature:** RS256 signature from the configured RSA key (see [Signing key](#signing-key)). The `kid` is the
+  key's RFC 7638 thumbprint, so it stays the same across restarts for as long as the key does.
 
 The `roles` claim (for example `["ROLE_EDITOR", "ROLE_USER"]`) is read from the database each time an access
 token is issued, including on the `refresh_token` grant. A role change such as an approved promotion therefore
@@ -131,14 +132,75 @@ app.auth.client-redirect-uri=http://127.0.0.1:8080/login/oauth2/code/albedo-clie
 Protected resources in the Albedo Auth API (e.g., endpoints under `/user/**`) act as a Resource Server. They validate the JWT access token provided in the `Authorization` header.
 
 - **Header:** `Authorization: Bearer <access_token>`
-- **Validation:** The server uses its configured `JWKSource` to verify the JWT's signature and expiration.
+- **Validation:** The server uses its configured `JWKSource` to verify the JWT's signature and expiration. It accepts RS256 signatures from the current and, during a rotation, the previous key.
 
 ## JWKS Endpoint
 
 The server exposes its public keys at the JWKS (JSON Web Key Set) endpoint, allowing external resource servers to validate tokens issued by Albedo Auth.
 
 - **URL:** `GET /oauth2/jwks`
-- **Response:** Standard JWK Set containing the public keys used for signing.
+- **Response:** Standard JWK Set with the public part of the current signing key and, during a rotation, the
+  previous key. Each key carries `kty: RSA`, `use: sig` and its thumbprint `kid`.
+
+## Signing key
+
+Tokens are signed with one RSA key (at least 2048 bits) that the service loads at startup. The key must outlive
+restarts: resource servers such as the novels service verify tokens against `/oauth2/jwks`, so a new key invalidates
+every access token issued before it.
+
+### Generate a key
+
+```bash
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt-signing-key.pem
+chmod 600 jwt-signing-key.pem
+```
+
+The service reads an unencrypted PKCS#8 PEM (`-----BEGIN PRIVATE KEY-----`), which is what `openssl genpkey`
+writes. Convert an older PKCS#1 key (`BEGIN RSA PRIVATE KEY`) with
+`openssl pkcs8 -topk8 -nocrypt -in old.pem -out jwt-signing-key.pem`. The public key and the `kid` are derived from
+the private key. Keep the file out of version control and back it up with the other deployment secrets.
+
+### Configuration
+
+| Property | Environment variable | Default | Meaning |
+| --- | --- | --- | --- |
+| `app.auth.jwt.rsa-private-key-file` | `AUTH_JWT_RSA_PRIVATE_KEY_FILE` | empty | Path to the PEM file (preferred, e.g. a mounted secret). |
+| `app.auth.jwt.rsa-private-key` | `AUTH_JWT_RSA_PRIVATE_KEY` | empty | The PEM itself. Real line breaks or literal `\n` sequences are both accepted. |
+| `app.auth.jwt.previous-rsa-key-file` | `AUTH_JWT_PREVIOUS_RSA_KEY_FILE` | empty | Previous key during a rotation (private or `BEGIN PUBLIC KEY` PEM). |
+| `app.auth.jwt.previous-rsa-key` | `AUTH_JWT_PREVIOUS_RSA_KEY` | empty | Inline form of the previous key. |
+| `app.auth.jwt.generate-if-missing` | `AUTH_JWT_GENERATE_IF_MISSING` | `false` (`true` in the `dev` profile) | Generate and keep a key when none is configured. Local development only; ignored in `prod`. |
+| `app.auth.jwt.generated-key-file` | `AUTH_JWT_GENERATED_KEY_FILE` | `./data/jwt-signing-key.pem` | Where a generated key is kept. |
+
+- Set either the file or the inline value, not both; configuring both stops startup.
+- With neither set, startup fails with a message naming the variables above, in every profile, unless
+  `generate-if-missing` is `true`. The `prod` profile fails even then; a missing or mistyped profile therefore fails
+  closed instead of signing with a throwaway key.
+- With neither set and `generate-if-missing=true` (the `dev` profile and the tests), the service loads the key from
+  `generated-key-file`. When the file does not exist it generates a key, writes it to a temporary file, flushes it to
+  disk and links it into place without replacing anything; if another instance saved a key first, that key is loaded
+  instead, so instances sharing the file publish the same JWKS. A warning is logged on every start.
+- File permissions of a generated key: on POSIX file systems the file is created `0600`; on file systems with ACLs
+  (Windows) its ACL grants access to the owner only; on any other file system it keeps the default permissions and a
+  warning is logged. When an existing key file is loaded on a POSIX file system and is readable or writable by group
+  or others, a warning recommends `chmod 600`.
+- Keep the directory on persistent storage (for example a container volume) or tokens are invalidated when it is
+  lost.
+- A malformed key (no PEM block, invalid Base64, wrong key type, PKCS#1 or encrypted PEM, fewer than 2048 bits) stops
+  startup with a message naming the property or file. Key material is never logged; only the `kid` is.
+
+Only RSA keys are in the key set. The former HS256 secret (`spring.security.oauth2.resource-owner.jwt.signing-key`)
+signed nothing and is no longer read; remove it from deployments.
+
+### Rotating the key
+
+1. Generate a new key.
+2. Deploy with the new key as `AUTH_JWT_RSA_PRIVATE_KEY_FILE` and the old key as `AUTH_JWT_PREVIOUS_RSA_KEY_FILE`.
+   New tokens are signed with the new key; `/oauth2/jwks` publishes both public keys (current first), so tokens
+   signed by the old key keep verifying. The previous key never signs.
+3. After the longest access-token lifetime (`app.auth.access-token-ttl`, default one hour) plus the resource servers'
+   JWKS cache time has passed, remove `AUTH_JWT_PREVIOUS_RSA_KEY_FILE` and restart.
+
+Refresh tokens are opaque database records, not JWTs, so rotating the signing key does not affect them.
 
 ## Usage Notes
 

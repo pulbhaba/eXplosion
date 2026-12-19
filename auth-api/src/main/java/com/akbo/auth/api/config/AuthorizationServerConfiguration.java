@@ -1,6 +1,5 @@
 package com.akbo.auth.api.config;
 
-import com.akbo.auth.api.jose.Keys;
 import com.akbo.auth.api.oauth.password.OAuth2PasswordAuthenticationProvider;
 import com.akbo.auth.api.oauth.password.PasswordAuthenticationConverter;
 import com.akbo.auth.api.oauth.publicclient.PublicClientRefreshAuthenticationConverter;
@@ -8,8 +7,6 @@ import com.akbo.auth.api.oauth.publicclient.PublicClientRefreshAuthenticationPro
 import com.akbo.auth.api.oauth.publicclient.PublicClientRefreshTokenGenerator;
 import com.akbo.auth.api.security.ExpiredLoginSessionFilter;
 import com.akbo.auth.api.service.TokenLogoutService;
-import com.nimbusds.jose.jwk.JWK;
-import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
 import org.springframework.beans.factory.annotation.Value;
@@ -58,7 +55,6 @@ import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 
 import java.time.Duration;
 import java.time.format.DateTimeParseException;
-import java.util.List;
 
 @Configuration
 public class AuthorizationServerConfiguration {
@@ -251,21 +247,6 @@ public class AuthorizationServerConfiguration {
     public AuthorizationServerSettings authorizationServerSettings(
             @Value("${app.auth.issuer:http://localhost:8080}") final String issuer) {
         return AuthorizationServerSettings.builder().issuer(issuer).build();
-    }
-
-    @Bean
-    public JWKSource<SecurityContext> jwkSource(
-            @Value("${spring.security.oauth2.resource-owner.jwt.signing-key}")
-                    final String symKey) {
-        List<JWK> jwkKeys = List.of(Keys.getHs256Jwk(symKey), Keys.getRsaJwk());
-        JWKSet jwkSet = new JWKSet(jwkKeys);
-        return (jwkSelector, securityContext) -> jwkSelector.select(jwkSet);
-    }
-
-    @Bean
-    public org.springframework.security.oauth2.jwt.JwtEncoder jwtEncoder(
-            JWKSource<SecurityContext> jwkSource) {
-        return new org.springframework.security.oauth2.jwt.NimbusJwtEncoder(jwkSource);
     }
 
     @Bean

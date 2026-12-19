@@ -180,6 +180,27 @@ OAuth2 and Client Registration:
 - `app.auth.access-token-ttl` (env: `APP_AUTH_ACCESS_TOKEN_TTL`, ISO-8601 duration, default: `PT1H`)
 - `app.auth.refresh-token-ttl` (env: `APP_AUTH_REFRESH_TOKEN_TTL`, ISO-8601 duration, default: `PT12H`)
 
+JWT signing key:
+
+Access tokens are signed with a persistent RSA key so they survive restarts. Generate one with
+`openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt-signing-key.pem` (unencrypted PKCS#8,
+at least 2048 bits) and keep it out of version control.
+
+- `app.auth.jwt.rsa-private-key-file` (env: `AUTH_JWT_RSA_PRIVATE_KEY_FILE`): path to the PEM file. Preferred.
+- `app.auth.jwt.rsa-private-key` (env: `AUTH_JWT_RSA_PRIVATE_KEY`): the PEM itself; literal `\n` sequences are
+  accepted. Set the file or the inline value, not both.
+- `app.auth.jwt.previous-rsa-key-file` / `app.auth.jwt.previous-rsa-key` (env: `AUTH_JWT_PREVIOUS_RSA_KEY_FILE` /
+  `AUTH_JWT_PREVIOUS_RSA_KEY`): previous key during a rotation; published in `/oauth2/jwks`, never used to sign.
+- `app.auth.jwt.generate-if-missing` (env: `AUTH_JWT_GENERATE_IF_MISSING`, default: `false`; `true` in the `dev`
+  profile and in tests). Never honoured in the `prod` profile.
+- `app.auth.jwt.generated-key-file` (env: `AUTH_JWT_GENERATED_KEY_FILE`, default: `./data/jwt-signing-key.pem`).
+- With no key configured, startup fails unless `generate-if-missing` is `true` outside `prod`. Then a key is generated
+  on the first start, saved to `generated-key-file` (owner-only on POSIX and ACL file systems), reused afterwards,
+  and a warning is logged.
+- The `kid` is the key's RFC 7638 thumbprint. The former HS256 setting
+  `spring.security.oauth2.resource-owner.jwt.signing-key` is no longer used.
+- See [`docs/05_JWT_Token_Generation_v1.md`](docs/05_JWT_Token_Generation_v1.md#signing-key) for rotation.
+
 Mobile (public PKCE) client:
 
 - A second client, `albedo-mobile`, is registered on startup when absent. It is a public client (no secret) that
@@ -409,8 +430,9 @@ Run tests (if present):
 
 The jar will be in `auth-api/build/java/libs/` (custom `buildDir` is set to `build/java`).
 
-- Configure environment variables for the target environment (database, issuer, OAuth2 client, mail) and start the app
-  with your process manager/container.
+- Configure environment variables for the target environment (database, issuer, OAuth2 client, JWT signing key, mail)
+  and start the app with your process manager/container. Every profile except `dev` requires
+  `AUTH_JWT_RSA_PRIVATE_KEY_FILE` or `AUTH_JWT_RSA_PRIVATE_KEY`.
 
 ## Documentation
 
