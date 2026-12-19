@@ -77,10 +77,17 @@ public class UserServiceImpl implements UserService {
         PasswordPolicy.validate(user.getPassword());
         final String displayName = AccountFieldPolicy.displayName(user.getDisplayName());
         final User existingUser;
-        // early exit
+        // early exit: an existing account is returned only for its id or its exact username.
+        // findByUsername ignores case on MySQL, so the stored name is compared again here and a
+        // case variant falls through to the 409 below on every database.
         if (Objects.nonNull(user.getId()))
             existingUser = userRepository.findById(user.getId()).orElse(null);
-        else existingUser = userRepository.findByUsername(user.getUsername()).orElse(null);
+        else
+            existingUser =
+                    userRepository
+                            .findByUsername(user.getUsername())
+                            .filter(found -> found.getUsername().equals(user.getUsername()))
+                            .orElse(null);
 
         if (Objects.nonNull(existingUser)) return mapToDto(existingUser);
 

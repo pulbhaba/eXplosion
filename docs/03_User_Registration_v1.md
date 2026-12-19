@@ -186,8 +186,10 @@ Together, these steps cover user provisioning, secure password establishment, an
   uppercase letter, a lowercase letter, a digit, and a special character. Whitespace is not allowed.
 - **Username policy:** see [Username policy](#username-policy).
 - **Unique username:** Usernames are unique ignoring case. Registration, `UserService#createUser` and the
-  `local-user` CLI refuse a name that differs only in case from an existing one; the `users.username` unique
-  constraint (case- and accent-insensitive under MySQL's default `utf8mb4_0900_ai_ci` collation) backs this up.
+  `local-user` CLI refuse a name that differs only in case from an existing one, on MySQL and H2 alike
+  (`409 Conflict` for registration and `createUser`). `UserService#createUser` returns an existing account only
+  when the id or the exact, case-sensitive username matches. The `users.username` unique constraint (case- and
+  accent-insensitive under MySQL's default `utf8mb4_0900_ai_ci` collation) backs this up.
 - **Password reset token:** The combination of request ID and random string must match an unexpired row in
   `password_change_request`; once used it is flagged to prevent reuse.
 - **Password storage:** All passwords are encoded with the configured `PasswordEncoder`; raw passwords never persist.
