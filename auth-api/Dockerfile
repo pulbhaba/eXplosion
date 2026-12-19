@@ -10,6 +10,9 @@ RUN chmod +x gradlew \
 
 FROM eclipse-temurin:17-jre-alpine
 
+# Apply Alpine security fixes published after the base image was built.
+RUN apk upgrade --no-cache
+
 WORKDIR /app
 
 COPY --from=builder /workspace/auth-api/build/libs/auth-api.jar app.jar
