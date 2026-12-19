@@ -6,6 +6,7 @@ import com.akbo.auth.api.oauth.password.PasswordAuthenticationConverter;
 import com.akbo.auth.api.oauth.publicclient.PublicClientRefreshAuthenticationConverter;
 import com.akbo.auth.api.oauth.publicclient.PublicClientRefreshAuthenticationProvider;
 import com.akbo.auth.api.oauth.publicclient.PublicClientRefreshTokenGenerator;
+import com.akbo.auth.api.security.ExpiredLoginSessionFilter;
 import com.akbo.auth.api.service.TokenLogoutService;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
@@ -21,6 +22,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
@@ -51,6 +53,7 @@ import org.springframework.security.oauth2.server.authorization.token.OAuth2Toke
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenGenerator;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
+import org.springframework.security.web.authentication.preauth.AbstractPreAuthenticatedProcessingFilter;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 
 import java.time.Duration;
@@ -66,7 +69,8 @@ public class AuthorizationServerConfiguration {
             final HttpSecurity http,
             final OAuth2PasswordAuthenticationProvider passwordAuthenticationProvider,
             final RegisteredClientRepository registeredClientRepository,
-            final AuthorizationServerSettings authorizationServerSettings)
+            final AuthorizationServerSettings authorizationServerSettings,
+            final SessionRegistry sessionRegistry)
             throws Exception {
         OAuth2AuthorizationServerConfiguration.applyDefaultSecurity(http);
 
@@ -91,6 +95,12 @@ public class AuthorizationServerConfiguration {
                                             new PublicClientRefreshAuthenticationProvider(
                                                     registeredClientRepository)));
         }
+
+        // A login session expired by a password change cannot authorise a new code: it is logged
+        // out and sent back to the login page before the authorization endpoint runs
+        http.addFilterBefore(
+                new ExpiredLoginSessionFilter(sessionRegistry, "/login"),
+                AbstractPreAuthenticatedProcessingFilter.class);
 
         // Send unauthenticated browsers hitting /oauth2/authorize to the hosted login page
         http.exceptionHandling(

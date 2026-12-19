@@ -1,9 +1,13 @@
 package com.akbo.auth.api.controller;
 
 import static org.springframework.http.ResponseEntity.ok;
+import com.akbo.auth.api.service.AccountService;
 import com.akbo.auth.api.service.RoleUpdateRequestService;
 import com.akbo.auth.api.service.TokenLogoutService;
 import com.akbo.auth.api.service.UserService;
+import com.akbo.auth.dto.AccountDto;
+import com.akbo.auth.dto.AccountPasswordChangeDto;
+import com.akbo.auth.dto.AccountUpdateDto;
 import com.akbo.auth.dto.LogoutRequestDto;
 import com.akbo.auth.dto.Role;
 import com.akbo.auth.dto.RoleUpdateRequestCreateDto;
@@ -18,8 +22,10 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -39,6 +45,31 @@ public class UserController {
     private final UserService userService;
     private final TokenLogoutService tokenLogoutService;
     private final RoleUpdateRequestService roleUpdateRequestService;
+    private final AccountService accountService;
+
+    /**
+     * The signed-in account. Literal paths win over {@code {username}}, so "me" never reaches it.
+     */
+    @GetMapping("me")
+    public ResponseEntity<AccountDto> getMyAccount(final Authentication authentication) {
+        return ok(accountService.getAccount(authentication.getName()));
+    }
+
+    /** Updates the signed-in account's profile; username and roles cannot be changed here. */
+    @PatchMapping("me")
+    public ResponseEntity<AccountDto> updateMyAccount(
+            final Authentication authentication, @RequestBody final AccountUpdateDto update) {
+        return ok(accountService.updateAccount(authentication.getName(), update));
+    }
+
+    /** Replaces the signed-in account's password and revokes its refresh tokens. */
+    @PutMapping("me/password")
+    public ResponseEntity<Void> changeMyPassword(
+            final Authentication authentication,
+            @RequestBody final AccountPasswordChangeDto request) {
+        accountService.changePassword(authentication.getName(), request);
+        return ResponseEntity.noContent().build();
+    }
 
     /**
      * Returns an account record to the account itself or to an administrator. The check runs before

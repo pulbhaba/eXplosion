@@ -5,13 +5,18 @@ import com.akbo.auth.dao.entity.User;
 import com.akbo.auth.dao.entity.UserRole;
 import com.akbo.auth.dao.repository.UserRepository;
 import com.akbo.auth.dto.UserDto;
+import com.akbo.auth.exception.BadRequestException;
+import com.akbo.auth.exception.ConflictException;
+import com.akbo.auth.util.AccountFieldPolicy;
 import com.akbo.auth.util.PasswordPolicy;
 import lombok.RequiredArgsConstructor;
 import org.modelmapper.ModelMapper;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashSet;
 import java.util.Objects;
@@ -24,9 +29,55 @@ public class UserServiceImpl implements UserService {
     private final PasswordEncoder passwordEncoder;
     private final ModelMapper modelMapper;
 
+    static final String USERNAME_NOT_AVAILABLE = "This username is not available.";
+    static final String EMAIL_IN_USE = "This email address is already used by another account.";
+
+    /**
+     * Public self-registration. Applies the same profile rules as {@code PATCH /user/me} and never
+     * reveals an existing account: a taken username or email address is a {@code 409} with a
+     * generic message.
+     */
+    @Override
+    @Transactional
+    public UserDto registerUser(final UserDto registration) {
+        if (registration.getUsername() == null || registration.getUsername().isBlank()) {
+            throw new BadRequestException("username is required.");
+        }
+        PasswordPolicy.validate(registration.getPassword());
+        final User newUser = new User();
+        newUser.setUsername(registration.getUsername());
+        newUser.setDisplayName(AccountFieldPolicy.displayName(registration.getDisplayName()));
+        newUser.setFirstName(
+                AccountFieldPolicy.personName("firstName", registration.getFirstName()));
+        newUser.setLastName(AccountFieldPolicy.personName("lastName", registration.getLastName()));
+        newUser.setEmailAddress(AccountFieldPolicy.emailAddress(registration.getEmailAddress()));
+
+        if (userRepository.findByUsername(newUser.getUsername()).isPresent()) {
+            throw new ConflictException(USERNAME_NOT_AVAILABLE);
+        }
+        if (userRepository.existsByEmailAddressIgnoreCase(newUser.getEmailAddress())) {
+            throw new ConflictException(EMAIL_IN_USE);
+        }
+        newUser.setEnabled(true);
+        newUser.setAuthorities(new HashSet<>());
+        if (registration.getRoles() != null) {
+            registration
+                    .getRoles()
+                    .forEach(role -> newUser.getAuthorities().add(new UserRole(role)));
+        }
+        newUser.setPassword(passwordEncoder.encode(registration.getPassword()));
+        try {
+            return mapToDto(userRepository.saveAndFlush(newUser));
+        } catch (DataIntegrityViolationException ex) {
+            // A concurrent registration took the username (unique, case-insensitive on MySQL)
+            throw new ConflictException(USERNAME_NOT_AVAILABLE);
+        }
+    }
+
     @Override
     public UserDto createUser(final UserDto user) {
         PasswordPolicy.validate(user.getPassword());
+        final String displayName = AccountFieldPolicy.displayName(user.getDisplayName());
         final User existingUser;
         // early exit
         if (Objects.nonNull(user.getId()))
@@ -40,6 +91,7 @@ public class UserServiceImpl implements UserService {
         newUser.setFirstName(user.getFirstName());
         newUser.setLastName(user.getLastName());
         newUser.setEmailAddress(user.getEmailAddress());
+        newUser.setDisplayName(displayName);
         newUser.setEnabled(true);
         newUser.setAuthorities(new HashSet<>());
         if (user.getRoles() != null) {
@@ -103,6 +155,7 @@ public class UserServiceImpl implements UserService {
         userDto.setFirstName(user.getFirstName());
         userDto.setLastName(user.getLastName());
         userDto.setEmailAddress(user.getEmailAddress());
+        userDto.setDisplayName(user.getDisplayName());
         userDto.setEnabled(user.isEnabled());
         userDto.setRoles(new HashSet<>());
         if (user.getAuthorities() != null) {

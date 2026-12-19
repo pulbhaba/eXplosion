@@ -86,7 +86,7 @@ class PublicControllerTest {
         saved.setUsername("charlie");
         saved.setEnabled(true);
 
-        when(userService.createUser(any(UserDto.class))).thenReturn(saved);
+        when(userService.registerUser(any(UserDto.class))).thenReturn(saved);
 
         mockMvc.perform(
                         post("/public/user/register")
@@ -101,7 +101,7 @@ class PublicControllerTest {
                 .andExpect(jsonPath("$.password").doesNotExist());
 
         ArgumentCaptor<UserDto> captor = ArgumentCaptor.forClass(UserDto.class);
-        verify(userService).createUser(captor.capture());
+        verify(userService).registerUser(captor.capture());
         assertThat(captor.getValue().getUsername()).isEqualTo("charlie");
         assertThat(captor.getValue().getPassword()).isEqualTo("secret");
     }
@@ -125,7 +125,7 @@ class PublicControllerTest {
 
     @Test
     void registerUser_ignoresCallerSuppliedIdRolesAndEnabledState() throws Exception {
-        when(userService.createUser(any(UserDto.class)))
+        when(userService.registerUser(any(UserDto.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         mockMvc.perform(
@@ -147,7 +147,7 @@ class PublicControllerTest {
                 .andExpect(jsonPath("$.roles[0]").value("ROLE_USER"));
 
         ArgumentCaptor<UserDto> captor = ArgumentCaptor.forClass(UserDto.class);
-        verify(userService).createUser(captor.capture());
+        verify(userService).registerUser(captor.capture());
         UserDto registration = captor.getValue();
         assertThat(registration.getId()).isNull();
         assertThat(registration.getPassword()).isEqualTo("ValidPassword1!");

@@ -254,7 +254,9 @@ public class AdminUserServiceImpl implements AdminUserService {
                                 builder.like(
                                         builder.lower(root.get("firstName")), pattern, LIKE_ESCAPE),
                                 builder.like(
-                                        builder.lower(root.get("lastName")),
+                                        builder.lower(root.get("lastName")), pattern, LIKE_ESCAPE),
+                                builder.like(
+                                        builder.lower(root.get("displayName")),
                                         pattern,
                                         LIKE_ESCAPE)));
             }
@@ -310,6 +312,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         dto.setFirstName(user.getFirstName());
         dto.setLastName(user.getLastName());
         dto.setEmailAddress(user.getEmailAddress());
+        dto.setDisplayName(user.getDisplayName());
         dto.setRoles(
                 user.getAuthorities() == null
                         ? List.of()

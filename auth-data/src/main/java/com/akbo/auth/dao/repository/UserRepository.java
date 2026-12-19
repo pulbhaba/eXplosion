@@ -21,6 +21,12 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
     @Query("select u from User u where u.username = :username")
     Optional<User> findByUsernameForUpdate(@Param("username") final String username);
 
+    /** Whether any account uses {@code emailAddress}, ignoring case. */
+    boolean existsByEmailAddressIgnoreCase(final String emailAddress);
+
+    /** Whether an account other than {@code userId} uses {@code emailAddress}, ignoring case. */
+    boolean existsByEmailAddressIgnoreCaseAndIdNot(final String emailAddress, final Long userId);
+
     /** Counts the enabled accounts holding {@code role}, leaving out the account {@code userId}. */
     @Query(
             "select count(distinct u) from User u join u.authorities a"

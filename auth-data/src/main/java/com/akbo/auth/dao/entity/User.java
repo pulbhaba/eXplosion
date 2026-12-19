@@ -28,6 +28,17 @@ public class User extends AbstractEntity implements UserDetails, OAuth2User {
     @Getter private String lastName;
     @Getter private String emailAddress;
     @Getter private String phoneNumber;
+
+    /**
+     * Optional pen name shown to other users and issued as the access token's {@code name} claim.
+     * The policy allows 50 code points; the column holds 200 units so the value fits whether the
+     * database counts characters (MySQL utf8mb4) or UTF-16 units (H2). Nullable, so {@code
+     * ddl-auto=update} adds the column to an existing table with every row left unset.
+     */
+    @Getter
+    @Column(length = 200)
+    private String displayName;
+
     private Boolean enabled = true;
     private Boolean accountNonExpired = true;
     private Boolean credentialsNonExpired = true;

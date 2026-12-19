@@ -151,13 +151,21 @@ class AdminUserManagementIntegrationTest {
     }
 
     @Test
-    void list_searchesUsernameEmailAndNamesIgnoringCase() throws Exception {
+    void list_searchesUsernameEmailNamesAndDisplayNameIgnoringCase() throws Exception {
         User named = userRepository.findByUsername(READER).orElseThrow();
         named.setFirstName("Marguerite");
         named.setLastName("Yourcenar");
         named.setEmailAddress("Hadrian@Example.org");
+        named.setDisplayName("Memoirs Author");
         userRepository.save(named);
         String token = adminToken();
+
+        expectUsernames(token, "query=MEMOIRS", READER);
+        mockMvc.perform(
+                        get("/admin/users/{username}", READER)
+                                .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.displayName", equalTo("Memoirs Author")));
 
         expectUsernames(token, "query=USERMGMT-ED", EDITOR);
         expectUsernames(token, "query=hadrian@example.ORG", READER);
