@@ -50,7 +50,7 @@ grant_type=password&username=reader01&password=P%40ssw0rd123&scope=read%20write
 The endpoint follows OAuth 2.0 error semantics, e.g.:
 
 - `invalid_grant`: Wrong username or password, an expired or revoked refresh token, or a refresh for an account
-  that was deleted, disabled, or locked.
+  that was deleted, disabled, locked, or expired (account or credentials).
 - `invalid_client`: Missing or invalid client credentials.
 - `invalid_scope`: Requested scope is not registered on the client.
 

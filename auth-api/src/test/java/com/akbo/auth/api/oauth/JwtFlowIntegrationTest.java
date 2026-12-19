@@ -25,6 +25,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.Set;
 
@@ -312,26 +313,68 @@ class JwtFlowIntegrationTest {
 
     @Test
     void refreshGrant_forDisabledAccount_isRejected() throws Exception {
-        UserDto disabled = new UserDto();
-        disabled.setUsername("disableduser");
-        disabled.setPassword("AdminPassword1!");
-        disabled.setEmailAddress("disabled@example.com");
-        disabled.setRoles(Set.of(Role.ROLE_USER));
-        userService.createUser(disabled);
-
-        Map<String, Object> tokens = issueTokens("disableduser");
+        String refreshToken = refreshTokenForNewUser("disableduser");
 
         User account = userRepository.findByUsername("disableduser").orElseThrow();
         account.setEnabled(false);
         userRepository.save(account);
 
+        expectRefreshRejected(refreshToken);
+    }
+
+    @Test
+    void refreshGrant_forDeletedAccount_isRejected() throws Exception {
+        String refreshToken = refreshTokenForNewUser("deleteduser");
+
+        userService.deleteUser("deleteduser");
+
+        expectRefreshRejected(refreshToken);
+    }
+
+    @Test
+    void refreshGrant_forLockedAccount_isRejected() throws Exception {
+        String refreshToken = refreshTokenForNewUser("lockeduser");
+
+        User account = userRepository.findByUsername("lockeduser").orElseThrow();
+        account.setAccountNonLocked(false);
+        account.setLockedUntil(LocalDateTime.now().plusHours(1));
+        userRepository.save(account);
+
+        expectRefreshRejected(refreshToken);
+    }
+
+    @Test
+    void refreshGrant_forAccountWithExpiredCredentials_isRejected() throws Exception {
+        String refreshToken = refreshTokenForNewUser("expiredcredentialsuser");
+
+        User account = userRepository.findByUsername("expiredcredentialsuser").orElseThrow();
+        account.setCredentialsNonExpired(false);
+        userRepository.save(account);
+
+        expectRefreshRejected(refreshToken);
+    }
+
+    private String refreshTokenForNewUser(String username) throws Exception {
+        UserDto user = new UserDto();
+        user.setUsername(username);
+        user.setPassword("AdminPassword1!");
+        user.setEmailAddress(username + "@example.com");
+        user.setRoles(Set.of(Role.ROLE_USER));
+        userService.createUser(user);
+
+        String refreshToken = (String) issueTokens(username).get("refresh_token");
+        assertThat(refreshToken, not(emptyOrNullString()));
+        return refreshToken;
+    }
+
+    private void expectRefreshRejected(String refreshToken) throws Exception {
         mockMvc.perform(
                         post("/oauth2/token")
                                 .with(httpBasic("test-client", "test-secret"))
                                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                                 .accept(MediaType.APPLICATION_JSON)
                                 .param("grant_type", "refresh_token")
-                                .param("refresh_token", (String) tokens.get("refresh_token")))
+                                .param("refresh_token", refreshToken))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error", equalTo("invalid_grant")));
     }

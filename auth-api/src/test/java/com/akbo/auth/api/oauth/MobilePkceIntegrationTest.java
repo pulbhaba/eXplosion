@@ -7,6 +7,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import com.akbo.auth.api.service.UserService;
+import com.akbo.auth.dao.entity.User;
+import com.akbo.auth.dao.entity.UserRole;
+import com.akbo.auth.dao.repository.UserRepository;
 import com.akbo.auth.dto.Role;
 import com.akbo.auth.dto.UserDto;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -51,6 +54,7 @@ class MobilePkceIntegrationTest {
     @Autowired UserService userService;
     @Autowired ObjectMapper objectMapper;
     @Autowired JwtDecoder jwtDecoder;
+    @Autowired UserRepository userRepository;
     @Autowired RegisteredClientRepository registeredClientRepository;
 
     private static java.util.TimeZone originalTimeZone;
@@ -208,6 +212,36 @@ class MobilePkceIntegrationTest {
         assertThat(refreshed.get("refresh_token"), not(equalTo(refresh)));
 
         refresh(refresh, 400);
+    }
+
+    @Test
+    void refreshToken_reflectsRoleChangedAfterLogin() throws Exception {
+        UserDto user = new UserDto();
+        user.setUsername("mobileeditor");
+        user.setPassword(PASSWORD);
+        user.setEmailAddress("mobileeditor@example.com");
+        user.setRoles(Set.of(Role.ROLE_USER));
+        userService.createUser(user);
+
+        MockHttpSession session = login("10.0.0.8", "mobileeditor", PASSWORD);
+        Map<String, Object> tokens =
+                exchange(authorizeAndGetCode(session, challenge()), VERIFIER, 200);
+        assertThat(
+                jwtDecoder
+                        .decode((String) tokens.get("access_token"))
+                        .getClaimAsStringList("roles"),
+                contains("ROLE_USER"));
+
+        User account = userRepository.findByUsername("mobileeditor").orElseThrow();
+        account.getAuthorities().add(new UserRole(Role.ROLE_EDITOR));
+        userRepository.save(account);
+
+        Map<String, Object> refreshed = refresh((String) tokens.get("refresh_token"), 200);
+        assertThat(
+                jwtDecoder
+                        .decode((String) refreshed.get("access_token"))
+                        .getClaimAsStringList("roles"),
+                contains("ROLE_EDITOR", "ROLE_USER"));
     }
 
     @Test

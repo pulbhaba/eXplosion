@@ -196,7 +196,8 @@ public class BasicAuthWebSecurityConfiguration {
         }
         if (!account.isEnabled()
                 || !account.isAccountNonLocked()
-                || !account.isAccountNonExpired()) {
+                || !account.isAccountNonExpired()
+                || !account.isCredentialsNonExpired()) {
             throw new OAuth2AuthenticationException(
                     new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT));
         }
