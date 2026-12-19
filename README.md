@@ -56,6 +56,20 @@ From the project root:
 
 This builds all subprojects and runs tests (if present). The main application lives in `auth-api`.
 
+## CI and releases
+
+Auth CI runs `./gradlew clean build` for pull requests targeting `dev`,
+pushes to `dev`, and semver release tags. Every run verifies the bootable
+`auth-api` JAR and uploads it as a workflow artifact.
+
+Push a semver tag such as `v0.1.0` to publish a GitHub Release containing:
+
+- `albedo-auth-<tag>.jar`
+- `albedo-auth-<tag>.jar.sha256`
+
+The production Compose stack downloads these assets from the tagged release and
+verifies the checksum before building the auth runtime image.
+
 ## Run Locally
 
 From the project root, run the API app:
