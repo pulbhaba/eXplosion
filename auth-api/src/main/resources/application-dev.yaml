@@ -19,6 +19,10 @@ app:
     client-redirect-uri: http://127.0.0.1:8080/login/oauth2/code/albedo-client
     access-token-ttl: PT1H
     refresh-token-ttl: PT12H
+    jwt:
+      # Local development only: generate a signing key once and keep it in
+      # app.auth.jwt.generated-key-file when none is configured.
+      generate-if-missing: ${AUTH_JWT_GENERATE_IF_MISSING:true}
 
 logging:
   level:

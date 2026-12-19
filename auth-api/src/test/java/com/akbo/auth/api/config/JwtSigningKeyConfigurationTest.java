@@ -18,8 +18,11 @@ import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jwt.proc.DefaultJWTProcessor;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ApplicationContext;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -38,12 +41,15 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 
+@ExtendWith(OutputCaptureExtension.class)
 class JwtSigningKeyConfigurationTest {
 
     private static String pem;
     private static String otherPem;
 
     @TempDir Path tempDir;
+
+    private static final String GENERATE = "app.auth.jwt.generate-if-missing=true";
 
     private final ApplicationContextRunner runner =
             new ApplicationContextRunner().withUserConfiguration(JwtSigningKeyConfiguration.class);
@@ -116,13 +122,31 @@ class JwtSigningKeyConfigurationTest {
     }
 
     @Test
-    void publishedJwks_containsNoPrivateMaterial() {
-        runner.withPropertyValues("app.auth.jwt.rsa-private-key=" + pem)
+    void verificationSource_holdsNoPrivateMaterial() {
+        runner.withPropertyValues(
+                        "app.auth.jwt.rsa-private-key=" + pem,
+                        "app.auth.jwt.previous-rsa-key=" + otherPem)
                 .run(
                         context -> {
-                            final String json = publishedJwks(context);
-                            assertThat(json).doesNotContain("\"d\"", "\"p\"", "\"q\"");
-                            assertThat(json).contains("\"kty\":\"RSA\"", "\"use\":\"sig\"");
+                            final List<JWK> keys = sourceKeys(context);
+                            assertThat(keys).hasSize(2);
+                            assertThat(keys)
+                                    .allSatisfy(
+                                            key -> {
+                                                assertThat(key.isPrivate()).isFalse();
+                                                assertThat(key.toJSONObject())
+                                                        .doesNotContainKeys(
+                                                                "d", "p", "q", "dp", "dq", "qi");
+                                                assertThat(key.getKeyUse().identifier())
+                                                        .isEqualTo("sig");
+                                            });
+                            assertThat(
+                                            context.getBean(JwtSigningKeys.class)
+                                                    .signingKeySet()
+                                                    .getKeys()
+                                                    .get(0)
+                                                    .isPrivate())
+                                    .isTrue();
                         });
     }
 
@@ -210,7 +234,9 @@ class JwtSigningKeyConfigurationTest {
         final Path generated = tempDir.resolve("data/jwt-signing-key.pem");
 
         runner.withInitializer(context -> context.getEnvironment().setActiveProfiles("prod"))
-                .withPropertyValues("app.auth.jwt.generated-key-file=" + generated)
+                .withPropertyValues(
+                        "app.auth.jwt.generate-if-missing=true",
+                        "app.auth.jwt.generated-key-file=" + generated)
                 .run(
                         context -> {
                             assertThat(context).hasFailed();
@@ -218,6 +244,23 @@ class JwtSigningKeyConfigurationTest {
                                     .isInstanceOf(InvalidJwtSigningKeyException.class)
                                     .hasMessageContaining("No JWT signing key is configured")
                                     .hasMessageContaining("AUTH_JWT_RSA_PRIVATE_KEY_FILE");
+                            assertThat(generated).doesNotExist();
+                        });
+    }
+
+    @Test
+    void withoutKeyAndWithoutOptIn_failsInAnyProfile() {
+        final Path generated = tempDir.resolve("data/jwt-signing-key.pem");
+
+        runner.withPropertyValues("app.auth.jwt.generated-key-file=" + generated)
+                .run(
+                        context -> {
+                            assertThat(context).hasFailed();
+                            assertThat(rootCause(context.getStartupFailure()))
+                                    .isInstanceOf(InvalidJwtSigningKeyException.class)
+                                    .hasMessageContaining("No JWT signing key is configured")
+                                    .hasMessageContaining("AUTH_JWT_RSA_PRIVATE_KEY_FILE")
+                                    .hasMessageContaining("AUTH_JWT_GENERATE_IF_MISSING");
                             assertThat(generated).doesNotExist();
                         });
     }
@@ -235,7 +278,7 @@ class JwtSigningKeyConfigurationTest {
         final String property = "app.auth.jwt.generated-key-file=" + generated;
 
         runner.withInitializer(context -> context.getEnvironment().setActiveProfiles("dev"))
-                .withPropertyValues(property)
+                .withPropertyValues(GENERATE, property)
                 .run(
                         first -> {
                             assertThat(first).hasNotFailed();
@@ -250,7 +293,7 @@ class JwtSigningKeyConfigurationTest {
                                     Files.readString(generated, StandardCharsets.US_ASCII);
                             assertThat(saved).startsWith("-----BEGIN PRIVATE KEY-----");
 
-                            runner.withPropertyValues(property)
+                            runner.withPropertyValues(GENERATE, property)
                                     .run(
                                             second -> {
                                                 assertThat(publishedJwks(second))
@@ -273,18 +316,51 @@ class JwtSigningKeyConfigurationTest {
     }
 
     @Test
-    void malformedPem_failsWithClearMessageWithoutKeyMaterial() {
-        final String notBase64 =
-                "-----BEGIN PRIVATE KEY-----\nnot*base64*secret\n-----END PRIVATE KEY-----";
-        final String notAKey =
-                "-----BEGIN PRIVATE KEY-----\nc2VjcmV0LWJ5dGVz\n-----END PRIVATE KEY-----";
-        final String pkcs1 =
-                "-----BEGIN RSA PRIVATE KEY-----\nc2VjcmV0LWJ5dGVz\n-----END RSA PRIVATE KEY-----";
+    void existingGeneratedKey_isReusedNotReplacedAndLoosePermissionsAreReported(
+            final CapturedOutput output) throws Exception {
+        // Also the path taken when another instance saved its key first
+        final Path generated = tempDir.resolve("data/jwt-signing-key.pem");
+        Files.createDirectories(generated.getParent());
+        Files.writeString(generated, pem, StandardCharsets.US_ASCII);
+        final boolean posix = Files.getFileStore(generated).supportsFileAttributeView("posix");
+        if (posix) {
+            Files.setPosixFilePermissions(generated, PosixFilePermissions.fromString("rw-r--r--"));
+        }
 
-        assertStartupFails(notBase64, "not valid Base64");
-        assertStartupFails(notAKey, "not a valid RSA private key");
-        assertStartupFails(pkcs1, "openssl pkcs8 -topk8");
-        assertStartupFails("secret-but-no-pem", "no PEM block");
+        runner.withPropertyValues(GENERATE, "app.auth.jwt.generated-key-file=" + generated)
+                .run(
+                        context -> {
+                            assertThat(context).hasNotFailed();
+                            assertThat(publishedKeys(context))
+                                    .extracting(JWK::getKeyID)
+                                    .containsExactly(thumbprint(pem));
+                            assertThat(Files.readString(generated, StandardCharsets.US_ASCII))
+                                    .isEqualTo(pem);
+                        });
+        if (posix) {
+            assertThat(output).contains("accessible by group or others", "chmod 600");
+        }
+        assertThat(output.getAll()).doesNotContain(base64Prefix(pem));
+    }
+
+    @Test
+    void malformedPem_failsWithClearMessageWithoutKeyMaterial() {
+        final String body = "c2VjcmV0LWJ5dGVzLW9mLWEta2V5";
+        final String notBase64 =
+                "-----BEGIN PRIVATE KEY-----\nnot*base64*keybody\n-----END PRIVATE KEY-----";
+        final String notAKey =
+                "-----BEGIN PRIVATE KEY-----\n" + body + "\n-----END PRIVATE KEY-----";
+        final String pkcs1 =
+                "-----BEGIN RSA PRIVATE KEY-----\n" + body + "\n-----END RSA PRIVATE KEY-----";
+
+        assertStartupFails(notBase64, "not*base64", "not valid Base64");
+        assertStartupFails(notAKey, body.substring(0, 16), "not a valid RSA private key");
+        assertStartupFails(pkcs1, body.substring(0, 16), "openssl pkcs8 -topk8");
+        assertStartupFails("raw-key-value-no-pem", "raw-key-value", "no PEM block");
+        assertStartupFails(
+                otherPem.replace("PRIVATE KEY", "RSA PRIVATE KEY"),
+                base64Prefix(otherPem),
+                "openssl pkcs8 -topk8");
     }
 
     @Test
@@ -321,7 +397,8 @@ class JwtSigningKeyConfigurationTest {
         assertThat(parsed.toPublicJWK()).isEqualTo(key.toPublicJWK());
     }
 
-    private void assertStartupFails(final String value, final String expected) {
+    private void assertStartupFails(
+            final String value, final String keyMaterial, final String expected) {
         runner.withPropertyValues("app.auth.jwt.rsa-private-key=" + value)
                 .run(
                         context -> {
@@ -330,7 +407,7 @@ class JwtSigningKeyConfigurationTest {
                                     .isInstanceOf(InvalidJwtSigningKeyException.class)
                                     .hasMessageContaining("app.auth.jwt.rsa-private-key")
                                     .hasMessageContaining(expected)
-                                    .hasMessageNotContaining("secret");
+                                    .hasMessageNotContaining(keyMaterial);
                         });
     }
 
@@ -366,6 +443,22 @@ class JwtSigningKeyConfigurationTest {
 
     private static List<JWK> publishedKeys(final ApplicationContext context) throws Exception {
         return JWKSet.parse(publishedJwks(context)).getKeys();
+    }
+
+    /** First 16 characters of the PEM's Base64 body. */
+    private static String base64Prefix(final String privatePem) {
+        return privatePem
+                .lines()
+                .filter(line -> !line.startsWith("-----"))
+                .findFirst()
+                .orElseThrow()
+                .substring(0, 16);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<JWK> sourceKeys(final ApplicationContext context) throws Exception {
+        final JWKSource<SecurityContext> source = context.getBean(JWKSource.class);
+        return source.get(new JWKSelector(new JWKMatcher.Builder().build()), null);
     }
 
     private static String thumbprint(final String privatePem) throws Exception {

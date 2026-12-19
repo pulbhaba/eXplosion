@@ -6,21 +6,33 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileSystems;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileStore;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.EnumSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Resolves the JWT signing keys from {@link JwtSigningKeyProperties}.
  *
  * <p>Order: inline {@code rsa-private-key}, else {@code rsa-private-key-file}; configuring both is
- * rejected. With neither, production refuses to start, and other environments load the key kept at
- * {@code generated-key-file}, generating and saving it (owner read/write only) on first start. Key
- * material is never logged.
+ * rejected. With neither, startup fails unless {@code generate-if-missing} is set outside the
+ * {@code prod} profile; the key kept at {@code generated-key-file} is then loaded, or generated and
+ * saved (owner only) on first start. Key material is never logged.
  */
 public class JwtSigningKeyLoader {
 
@@ -34,6 +46,21 @@ public class JwtSigningKeyLoader {
     private static final String PREVIOUS_FILE =
             "app.auth.jwt.previous-rsa-key-file (AUTH_JWT_PREVIOUS_RSA_KEY_FILE)";
 
+    private static final String GENERATE =
+            "app.auth.jwt.generate-if-missing (AUTH_JWT_GENERATE_IF_MISSING)";
+    private static final String GENERATED_FILE =
+            "app.auth.jwt.generated-key-file (AUTH_JWT_GENERATED_KEY_FILE)";
+    private static final String TEMP_PREFIX = ".jwt-signing-key";
+    private static final String TEMP_SUFFIX = ".tmp";
+    private static final Set<PosixFilePermission> GROUP_OR_OTHER =
+            EnumSet.of(
+                    PosixFilePermission.GROUP_READ,
+                    PosixFilePermission.GROUP_WRITE,
+                    PosixFilePermission.GROUP_EXECUTE,
+                    PosixFilePermission.OTHERS_READ,
+                    PosixFilePermission.OTHERS_WRITE,
+                    PosixFilePermission.OTHERS_EXECUTE);
+
     private final JwtSigningKeyProperties properties;
     private final boolean production;
 
@@ -42,7 +69,7 @@ public class JwtSigningKeyLoader {
      *
      * @param properties key configuration
      * @param production whether the {@code prod} profile is active; generating a key is then
-     *     refused
+     *     refused even when {@code generate-if-missing} is set
      */
     public JwtSigningKeyLoader(final JwtSigningKeyProperties properties, final boolean production) {
         this.properties = properties;
@@ -77,15 +104,17 @@ public class JwtSigningKeyLoader {
             final Path path = Path.of(file.trim());
             return RsaPemKeys.parsePrivateKey(read(path, FILE), FILE + " at " + path);
         }
-        if (production) {
+        if (production || !properties.isGenerateIfMissing()) {
             throw new InvalidJwtSigningKeyException(
-                    "No JWT signing key is configured. The prod profile requires "
+                    "No JWT signing key is configured. Set "
                             + FILE
                             + " or "
                             + INLINE
-                            + " to hold a PKCS#8 RSA private key, for example from `openssl"
-                            + " genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out"
-                            + " jwt-signing-key.pem`");
+                            + " to a PKCS#8 RSA private key, for example from `openssl genpkey"
+                            + " -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out"
+                            + " jwt-signing-key.pem`. Local development can instead set "
+                            + GENERATE
+                            + "=true (never honoured in the prod profile)");
         }
         return loadOrGenerateLocalKey();
     }
@@ -124,20 +153,14 @@ public class JwtSigningKeyLoader {
                             + INLINE);
         }
         final Path path = Path.of(configured.trim()).toAbsolutePath().normalize();
-        final String property = "app.auth.jwt.generated-key-file (AUTH_JWT_GENERATED_KEY_FILE)";
         if (Files.exists(path)) {
-            final RSAKey key =
-                    RsaPemKeys.parsePrivateKey(read(path, property), property + " at " + path);
-            LOG.warn(
-                    "No JWT signing key is configured; using the locally generated key at {}"
-                            + " (kid={}). Configure AUTH_JWT_RSA_PRIVATE_KEY_FILE outside local"
-                            + " development.",
-                    path,
-                    key.getKeyID());
-            return key;
+            return loadGeneratedKey(path);
         }
         final RSAKey key = RsaPemKeys.generate();
-        write(path, RsaPemKeys.toPkcs8Pem(key));
+        if (!publish(path, RsaPemKeys.toPkcs8Pem(key))) {
+            // Another instance saved its key first; use that one so both publish the same JWKS
+            return loadGeneratedKey(path);
+        }
         LOG.warn(
                 "No JWT signing key is configured; generated a new key and saved it to {}"
                         + " (kid={}). It is reused on later starts. Configure"
@@ -145,6 +168,39 @@ public class JwtSigningKeyLoader {
                 path,
                 key.getKeyID());
         return key;
+    }
+
+    private static RSAKey loadGeneratedKey(final Path path) {
+        final RSAKey key =
+                RsaPemKeys.parsePrivateKey(
+                        read(path, GENERATED_FILE), GENERATED_FILE + " at " + path);
+        warnIfAccessibleToOthers(path);
+        LOG.warn(
+                "No JWT signing key is configured; using the locally generated key at {}"
+                        + " (kid={}). Configure AUTH_JWT_RSA_PRIVATE_KEY_FILE outside local"
+                        + " development.",
+                path,
+                key.getKeyID());
+        return key;
+    }
+
+    private static void warnIfAccessibleToOthers(final Path path) {
+        try {
+            if (!Files.getFileStore(path).supportsFileAttributeView(PosixFileAttributeView.class)) {
+                return;
+            }
+            final Set<PosixFilePermission> permissions = Files.getPosixFilePermissions(path);
+            permissions.retainAll(GROUP_OR_OTHER);
+            if (!permissions.isEmpty()) {
+                LOG.warn(
+                        "The JWT signing key file {} is accessible by group or others ({});"
+                                + " restrict it with `chmod 600`",
+                        path,
+                        PosixFilePermissions.toString(Files.getPosixFilePermissions(path)));
+            }
+        } catch (final IOException ex) {
+            LOG.warn("Cannot check the permissions of the JWT signing key file {}", path);
+        }
     }
 
     private static String read(final Path path, final String property) {
@@ -156,25 +212,33 @@ public class JwtSigningKeyLoader {
         }
     }
 
-    private static void write(final Path path, final String pem) {
+    /**
+     * Writes the key to a private temporary file, flushes it to disk and links it into place
+     * without replacing anything.
+     *
+     * @return {@code false} if the target already exists (another instance won the race)
+     */
+    private static boolean publish(final Path path, final String pem) {
         try {
             final Path directory = path.getParent();
             Files.createDirectories(directory);
-            final Path temp;
-            if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
-                temp =
-                        Files.createTempFile(
-                                directory,
-                                ".jwt-signing-key",
-                                ".tmp",
-                                PosixFilePermissions.asFileAttribute(
-                                        PosixFilePermissions.fromString("rw-------")));
-            } else {
-                temp = Files.createTempFile(directory, ".jwt-signing-key", ".tmp");
-            }
+            final Path temp = createPrivateTempFile(directory);
             try {
-                Files.writeString(temp, pem, StandardCharsets.US_ASCII);
-                Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE);
+                try (FileChannel channel = FileChannel.open(temp, StandardOpenOption.WRITE)) {
+                    final ByteBuffer buffer =
+                            ByteBuffer.wrap(pem.getBytes(StandardCharsets.US_ASCII));
+                    while (buffer.hasRemaining()) {
+                        channel.write(buffer);
+                    }
+                    channel.force(true);
+                }
+                try {
+                    linkWithoutReplacing(temp, path);
+                } catch (final FileAlreadyExistsException ex) {
+                    return false;
+                }
+                syncDirectory(directory);
+                return true;
             } finally {
                 Files.deleteIfExists(temp);
             }
@@ -182,9 +246,57 @@ public class JwtSigningKeyLoader {
             throw new InvalidJwtSigningKeyException(
                     "Cannot save the generated JWT signing key to "
                             + path
-                            + "; make the directory writable or set app.auth.jwt.generated-key-file"
-                            + " (AUTH_JWT_GENERATED_KEY_FILE)",
+                            + "; make the directory writable or set "
+                            + GENERATED_FILE,
                     ex);
+        }
+    }
+
+    private static Path createPrivateTempFile(final Path directory) throws IOException {
+        final FileStore store = Files.getFileStore(directory);
+        if (store.supportsFileAttributeView(PosixFileAttributeView.class)) {
+            return Files.createTempFile(
+                    directory,
+                    TEMP_PREFIX,
+                    TEMP_SUFFIX,
+                    PosixFilePermissions.asFileAttribute(
+                            PosixFilePermissions.fromString("rw-------")));
+        }
+        final Path temp = Files.createTempFile(directory, TEMP_PREFIX, TEMP_SUFFIX);
+        final AclFileAttributeView acl =
+                Files.getFileAttributeView(temp, AclFileAttributeView.class);
+        if (acl != null) {
+            acl.setAcl(
+                    List.of(
+                            AclEntry.newBuilder()
+                                    .setType(AclEntryType.ALLOW)
+                                    .setPrincipal(Files.getOwner(temp))
+                                    .setPermissions(EnumSet.allOf(AclEntryPermission.class))
+                                    .build()));
+        } else {
+            LOG.warn(
+                    "The file system of {} supports neither POSIX permissions nor ACLs; the"
+                            + " generated JWT signing key file keeps its default permissions",
+                    directory);
+        }
+        return temp;
+    }
+
+    private static void linkWithoutReplacing(final Path temp, final Path path) throws IOException {
+        try {
+            Files.createLink(path, temp);
+        } catch (final UnsupportedOperationException ex) {
+            // No hard links: a move without REPLACE_EXISTING still refuses an existing target
+            Files.move(temp, path);
+        }
+    }
+
+    private static void syncDirectory(final Path directory) {
+        try (FileChannel channel = FileChannel.open(directory, StandardOpenOption.READ)) {
+            channel.force(true);
+        } catch (final IOException | UnsupportedOperationException ex) {
+            // Not every platform can open or sync a directory; the file itself is already synced
+            LOG.debug("Cannot sync directory {}", directory);
         }
     }
 

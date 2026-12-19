@@ -168,14 +168,23 @@ the private key. Keep the file out of version control and back it up with the ot
 | `app.auth.jwt.rsa-private-key` | `AUTH_JWT_RSA_PRIVATE_KEY` | empty | The PEM itself. Real line breaks or literal `\n` sequences are both accepted. |
 | `app.auth.jwt.previous-rsa-key-file` | `AUTH_JWT_PREVIOUS_RSA_KEY_FILE` | empty | Previous key during a rotation (private or `BEGIN PUBLIC KEY` PEM). |
 | `app.auth.jwt.previous-rsa-key` | `AUTH_JWT_PREVIOUS_RSA_KEY` | empty | Inline form of the previous key. |
-| `app.auth.jwt.generated-key-file` | `AUTH_JWT_GENERATED_KEY_FILE` | `./data/jwt-signing-key.pem` | Where a non-production instance keeps its generated key. |
+| `app.auth.jwt.generate-if-missing` | `AUTH_JWT_GENERATE_IF_MISSING` | `false` (`true` in the `dev` profile) | Generate and keep a key when none is configured. Local development only; ignored in `prod`. |
+| `app.auth.jwt.generated-key-file` | `AUTH_JWT_GENERATED_KEY_FILE` | `./data/jwt-signing-key.pem` | Where a generated key is kept. |
 
 - Set either the file or the inline value, not both; configuring both stops startup.
-- With neither set, the `prod` profile stops at startup with a message naming the variables above.
-- With neither set and another profile (for example `dev`), the service loads the key from `generated-key-file`. On the
-  first start the file does not exist, so it generates a key and writes it there (directories are created, the file
-  gets owner-only `0600` permissions) and reuses it on every later start. A warning is logged each time. Keep the
-  directory on persistent storage (for example a container volume) or tokens are invalidated when it is lost.
+- With neither set, startup fails with a message naming the variables above, in every profile, unless
+  `generate-if-missing` is `true`. The `prod` profile fails even then; a missing or mistyped profile therefore fails
+  closed instead of signing with a throwaway key.
+- With neither set and `generate-if-missing=true` (the `dev` profile and the tests), the service loads the key from
+  `generated-key-file`. When the file does not exist it generates a key, writes it to a temporary file, flushes it to
+  disk and links it into place without replacing anything; if another instance saved a key first, that key is loaded
+  instead, so instances sharing the file publish the same JWKS. A warning is logged on every start.
+- File permissions of a generated key: on POSIX file systems the file is created `0600`; on file systems with ACLs
+  (Windows) its ACL grants access to the owner only; on any other file system it keeps the default permissions and a
+  warning is logged. When an existing key file is loaded on a POSIX file system and is readable or writable by group
+  or others, a warning recommends `chmod 600`.
+- Keep the directory on persistent storage (for example a container volume) or tokens are invalidated when it is
+  lost.
 - A malformed key (no PEM block, invalid Base64, wrong key type, PKCS#1 or encrypted PEM, fewer than 2048 bits) stops
   startup with a message naming the property or file. Key material is never logged; only the `kid` is.
 

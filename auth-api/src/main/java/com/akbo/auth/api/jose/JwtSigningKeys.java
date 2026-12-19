@@ -22,11 +22,14 @@ public record JwtSigningKeys(RSAKey current, Optional<RSAKey> previous) {
         return new JWKSet(current);
     }
 
-    /** Key set used to verify and published at the JWKS endpoint: current, then previous. */
+    /**
+     * Key set used to verify and published at the JWKS endpoint: the public parts of the current
+     * and the previous key. It never holds private key material.
+     */
     public JWKSet verificationKeySet() {
         final List<JWK> keys = new ArrayList<>();
-        keys.add(current);
-        previous.ifPresent(keys::add);
+        keys.add(current.toPublicJWK());
+        previous.map(RSAKey::toPublicJWK).ifPresent(keys::add);
         return new JWKSet(keys);
     }
 }
