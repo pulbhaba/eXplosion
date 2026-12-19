@@ -41,9 +41,9 @@ public class PasswordServiceImpl implements PasswordService {
 
     /**
      * Completes a reset with an emailed token. Like the self-service change, it revokes every
-     * stored authorization and login session of the account. The token is single-use: it is checked
-     * again under a row lock in the transaction that saves the password, and every other open reset
-     * token of the account is expired with it.
+     * stored authorization and login session of the account. The token is single-use: the
+     * transaction that saves the password first consumes it with a conditional update that must
+     * change exactly one row, and every other open reset token of the account is expired with it.
      */
     @Override
     public Map<String, String> changePassword(final PasswordChangeDto request) {
@@ -71,21 +71,24 @@ public class PasswordServiceImpl implements PasswordService {
         return Map.of("message", "Password successfully changed.");
     }
 
-    /** Runs inside the revocation transaction; any exception rolls the whole change back. */
+    /**
+     * Runs inside the revocation transaction; any exception rolls the whole change back. The token
+     * is consumed by one conditional update before anything else changes, and the user is read
+     * again afterwards, so nothing depends on entity state loaded earlier in the request.
+     */
     private void consumeAndReset(final ResetKey key, final String newPassword) {
+        final LocalDateTime notBefore = LocalDateTime.now().minus(Duration.parse(tokenTtl));
+        if (passwordResetRequestRepository.consumeIfUsable(key.id(), key.randomString(), notBefore)
+                != 1) {
+            throw invalidRequest();
+        }
         final PasswordChangeRequest resetRequest =
                 passwordResetRequestRepository
-                        .findByIdForUpdate(key.id())
-                        .filter(locked -> isUsable(locked, key.randomString()))
+                        .findById(key.id())
                         .orElseThrow(PasswordServiceImpl::invalidRequest);
-        if (isExpired(resetRequest)) {
-            throw expiredRequest();
-        }
         final User user = resetRequest.getUser();
         user.setPassword(passwordEncoder.encode(newPassword));
         userRepository.save(user);
-        resetRequest.setPasswordChanged(true);
-        passwordResetRequestRepository.save(resetRequest);
         for (PasswordChangeRequest other :
                 passwordResetRequestRepository.findByUserAndIdNot(user, resetRequest.getId())) {
             if (!Boolean.TRUE.equals(other.getExpired())
@@ -94,13 +97,6 @@ public class PasswordServiceImpl implements PasswordService {
                 passwordResetRequestRepository.save(other);
             }
         }
-    }
-
-    private static boolean isUsable(
-            final PasswordChangeRequest resetRequest, final String randomString) {
-        return randomString.equals(resetRequest.getRandomString())
-                && !Boolean.TRUE.equals(resetRequest.getExpired())
-                && !Boolean.TRUE.equals(resetRequest.getPasswordChanged());
     }
 
     /** A key that does not decrypt or parse is reported like an unknown one. */

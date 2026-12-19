@@ -87,8 +87,10 @@ class PasswordServiceImplTest {
         when(passwordResetRequestRepository.findOneByIdAndRandomStringNotExpired(
                         100L, RANDOM_STRING))
                 .thenReturn(Optional.of(resetRequest));
-        when(passwordResetRequestRepository.findByIdForUpdate(100L))
-                .thenReturn(Optional.of(resetRequest));
+        when(passwordResetRequestRepository.consumeIfUsable(
+                        eq(100L), eq(RANDOM_STRING), any(LocalDateTime.class)))
+                .thenReturn(1);
+        when(passwordResetRequestRepository.findById(100L)).thenReturn(Optional.of(resetRequest));
         when(passwordResetRequestRepository.findByUserAndIdNot(user, 100L))
                 .thenReturn(List.of(otherOpen));
         when(passwordEncoder.encode("NewPassword1!")).thenReturn("encodedNewPass");
@@ -98,33 +100,36 @@ class PasswordServiceImplTest {
 
         assertEquals("Password successfully changed.", result.get("message"));
         assertEquals("encodedNewPass", user.getPassword());
-        assertTrue(resetRequest.getPasswordChanged());
         assertTrue(otherOpen.getExpired());
         verify(credentialRevocation).replaceCredentials(eq("testuser"), any(Runnable.class));
         verify(userRepository).save(user);
-        verify(passwordResetRequestRepository).save(resetRequest);
         verify(passwordResetRequestRepository).save(otherOpen);
     }
 
+    /**
+     * The conditional update is the only check that counts once the transaction starts: when it
+     * changes no row (another request consumed the token first), nothing else is changed. The real
+     * concurrency is covered by PasswordResetRevocationIntegrationTest.
+     */
     @Test
-    void changePassword_tokenUsedConcurrently_isRejectedUnderTheLock() {
+    void changePassword_tokenNoLongerConsumable_changesNothing() {
         User user = new User();
         user.setUsername("testuser");
         PasswordChangeRequest seen = resetRequest(user, LocalDateTime.now());
-        PasswordChangeRequest locked = resetRequest(user, LocalDateTime.now());
-        locked.setPasswordChanged(true);
 
         when(passwordResetRequestRepository.findOneByIdAndRandomStringNotExpired(
                         100L, RANDOM_STRING))
                 .thenReturn(Optional.of(seen));
-        when(passwordResetRequestRepository.findByIdForUpdate(100L))
-                .thenReturn(Optional.of(locked));
+        when(passwordResetRequestRepository.consumeIfUsable(
+                        eq(100L), eq(RANDOM_STRING), any(LocalDateTime.class)))
+                .thenReturn(0);
         runRevocationChange();
 
         assertThrows(
                 UnauthorizedException.class,
                 () -> passwordService.changePassword(requestDto(seen)));
         verifyNoInteractions(userRepository, passwordEncoder);
+        verify(passwordResetRequestRepository, never()).findById(any());
     }
 
     @Test

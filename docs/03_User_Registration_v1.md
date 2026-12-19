@@ -193,9 +193,10 @@ Together, these steps cover user provisioning, secure password establishment, an
   when the id or the exact, case-sensitive username matches. The `users.username` unique constraint (case- and
   accent-insensitive under MySQL's default `utf8mb4_0900_ai_ci` collation) backs this up.
 - **Password reset token:** The combination of request ID and random string must match an unexpired row in
-  `password_change_request` created within `app.auth.password-reset-token-ttl`. It is re-checked under a row lock
-  when the password is saved, so it works once even under concurrent use; a completed reset also expires the
-  account's other open reset tokens.
+  `password_change_request` created within `app.auth.password-reset-token-ttl`. The transaction that saves the
+  password first consumes the token with one conditional `UPDATE` (matching, unused, unexpired, within the TTL) and
+  proceeds only if exactly one row changed. Of concurrent requests with the same key, at most one succeeds; the
+  others get `401`. A completed reset also expires the account's other open reset tokens.
 - **Password storage:** All passwords are encoded with the configured `PasswordEncoder`; raw passwords never persist.
 - **Account status flags:** `User` entities default to non-expired, non-locked, and credentials-valid states; only the
   `enabled` flag is mutable through registration operations.

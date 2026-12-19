@@ -37,11 +37,19 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.crypto.SecretKey;
@@ -131,6 +139,46 @@ class PasswordResetRevocationIntegrationTest {
 
         MockHttpSession fresh = login("reset-session", NEW_PASSWORD);
         exchange(authorizeAndGetCode(fresh));
+    }
+
+    @Test
+    void resetToken_usedConcurrently_succeedsExactlyOnce() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            String username = "reset-race-" + round;
+            createAccount(username);
+            String key = requestResetKey(username);
+            String[] passwords = {"Racing-Password-A1", "Racing-Password-B2"};
+            int[] statuses = new int[2];
+            CountDownLatch start = new CountDownLatch(1);
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            try {
+                List<Future<Integer>> results = new ArrayList<>();
+                for (String password : passwords) {
+                    results.add(
+                            pool.submit(
+                                    () -> {
+                                        start.await();
+                                        return reset(key, password)
+                                                .andReturn()
+                                                .getResponse()
+                                                .getStatus();
+                                    }));
+                }
+                start.countDown();
+                for (int i = 0; i < 2; i++) {
+                    statuses[i] = results.get(i).get(30, TimeUnit.SECONDS);
+                }
+            } finally {
+                pool.shutdownNow();
+            }
+
+            int[] sorted = statuses.clone();
+            Arrays.sort(sorted);
+            assertThat(Arrays.toString(sorted), equalTo("[200, 401]"));
+            String winner = statuses[0] == 200 ? passwords[0] : passwords[1];
+            User stored = userRepository.findByUsername(username).orElseThrow();
+            assertThat(passwordEncoder.matches(winner, stored.getPassword()), equalTo(true));
+        }
     }
 
     @Test

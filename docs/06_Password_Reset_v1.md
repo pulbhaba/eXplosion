@@ -72,10 +72,13 @@ INFO  PasswordServiceImpl - The encrypted key for password reset is: NsAq4th5PwX
     - Not previously used (`passwordChanged` flag)
     - Created within `app.auth.password-reset-token-ttl` (env `APP_AUTH_PASSWORD_RESET_TOKEN_TTL`, default `PT15M`)
 4. Login sessions of the account are expired in the session registry (`CredentialRevocation`).
-5. In one transaction, the request row is locked and checked again, the user's password is encoded via the configured
-   `PasswordEncoder` and saved, the request is flagged `passwordChanged = true`, the account's other open requests are
-   flagged `expired = true`, and every `oauth2_authorization` row of the account is deleted. Any failure rolls all of
-   it back.
+5. In one transaction: the token is consumed by a single conditional `UPDATE` that sets `passwordChanged = true`
+   only where the id and random string match, the request is neither used nor expired, and it was created within the
+   TTL. Unless exactly one row changed, the reset fails with `401` and nothing else changes, so of concurrent requests
+   with the same key at most one succeeds. Then the user's password is encoded via the configured `PasswordEncoder`
+   and saved, the account's other open requests are flagged `expired = true`, and every `oauth2_authorization` row of
+   the account is deleted. Any failure rolls all of it back. The consuming update is a bulk update, so Envers records
+   no revision for that flag change.
 6. Login sessions are expired again, for any that signed in during the change.
 
 The self-service `PUT /user/me/password` uses the same `CredentialRevocation`, so both flows revoke refresh tokens,

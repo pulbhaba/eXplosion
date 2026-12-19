@@ -50,10 +50,16 @@ class ProxyClientAddressIntegrationTest {
         private final HttpClient client = HttpClient.newHttpClient();
 
         HttpResponse<String> get(String path, String forwardedFor) throws Exception {
+            return forwardedFor == null
+                    ? get(path, new String[0])
+                    : get(path, "X-Forwarded-For", forwardedFor);
+        }
+
+        HttpResponse<String> get(String path, String... headers) throws Exception {
             HttpRequest.Builder request =
                     HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).GET();
-            if (forwardedFor != null) {
-                request.header("X-Forwarded-For", forwardedFor);
+            if (headers.length > 0) {
+                request.headers(headers);
             }
             return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
         }
@@ -89,6 +95,28 @@ class ProxyClientAddressIntegrationTest {
             assertThat(clientAddress("198.51.100.7, 127.0.0.5")).isEqualTo("198.51.100.7");
             // Without the header the proxy itself is the client
             assertThat(clientAddress(null)).isEqualTo("127.0.0.1");
+        }
+
+        @Test
+        void forwardedHostAndPortAreIgnoredButSchemeIsUsed() throws Exception {
+            HttpResponse<String> response =
+                    get(
+                            "/oauth2/authorize?response_type=code&client_id=albedo-mobile&scope=read"
+                                + "&redirect_uri=org.akbo.albedo.novels:/oauth2redirect"
+                                + "&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+                                + "&code_challenge_method=S256",
+                            "X-Forwarded-Proto",
+                            "https",
+                            "X-Forwarded-Host",
+                            "evil.example",
+                            "X-Forwarded-Port",
+                            "8443");
+
+            assertThat(response.statusCode()).isEqualTo(302);
+            URI location = URI.create(response.headers().firstValue("Location").orElseThrow());
+            assertThat(location.getScheme()).isEqualTo("https");
+            assertThat(location.getHost()).isEqualTo("127.0.0.1");
+            assertThat(location.getPort()).isNotEqualTo(8443);
         }
 
         @Test
