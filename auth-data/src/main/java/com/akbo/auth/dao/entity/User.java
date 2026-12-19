@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.envers.Audited;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.oauth2.core.user.OAuth2User;
@@ -34,7 +35,9 @@ public class User extends AbstractEntity implements UserDetails, OAuth2User {
     @Getter private int failedLoginAttempts;
     @Getter private LocalDateTime lockedUntil;
 
+    // Loaded for a whole result page in one select rather than one select per account
     @Getter
+    @BatchSize(size = 100)
     @ManyToMany(fetch = FetchType.EAGER)
     @JoinTable(
             name = "user_roles",

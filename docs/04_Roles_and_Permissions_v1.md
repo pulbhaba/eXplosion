@@ -28,6 +28,8 @@ and cannot be requested.
 - **Registration** (`POST /public/user/register`) always creates an enabled `ROLE_USER` account. Client-supplied
   roles are ignored.
 - **Becoming a writer:** a signed-in account requests `ROLE_EDITOR`; an admin approves or rejects the request.
+- **User management:** an admin grants or revokes `ROLE_USER`, `ROLE_EDITOR` and `ROLE_ADMIN` directly, and enables
+  or disables accounts, under `/admin/users` (see [User management](#user-management)).
 - **Bootstrap and operator changes:** the `local-user` command (see the README) creates accounts with an explicit
   role list. It assigns only the roles named, so `--role ROLE_ADMIN` creates an admin-only account.
 
@@ -114,3 +116,108 @@ untouched. `400 Bad Request` if the request is already resolved.
 
 A newly granted role appears in the next access token issued to the account, including on the `refresh_token`
 grant (see `05_JWT_Token_Generation_v1.md`).
+
+## User management
+
+`ROLE_ADMIN` only, bearer access token only. Every change takes effect for the account at its next token: the
+`roles` claim is read from the database on the `password`, `authorization_code` and `refresh_token` grants, and a
+disabled account can neither sign in nor refresh. An access token issued before the change stays valid until it
+expires (`app.auth.access-token-ttl`).
+
+### Account shape (`AdminUserDto`)
+
+```json
+{
+  "id": 100004,
+  "username": "reader01",
+  "firstName": "Reader",
+  "lastName": "One",
+  "emailAddress": "reader01@example.com",
+  "roles": ["ROLE_EDITOR", "ROLE_USER"],
+  "enabled": true,
+  "locked": false,
+  "createdTime": "2026-12-20T10:15:30.123456",
+  "lastUpdatedTime": "2026-12-20T11:02:07.654321"
+}
+```
+
+`roles` is sorted by name. `locked` is `true` while the failed-login lockout blocks sign-in. `firstName`, `lastName`
+and `emailAddress` are `null` when the account has none. The password, its hash and other secrets are never
+included.
+
+### GET `/admin/users`
+
+Lists accounts ordered by `username` (ascending).
+
+| Parameter | Meaning |
+|-----------|---------|
+| `query` | Optional. Case-insensitive substring match on `username`, `emailAddress`, `firstName` or `lastName`. `%` and `_` are matched literally. |
+| `role` | Optional. `ROLE_USER`, `ROLE_EDITOR` or `ROLE_ADMIN`; only accounts holding that role. |
+| `enabled` | Optional. `true` or `false`. |
+| `page` | Zero-based page number, default `0`. |
+| `size` | Page size, `1`–`100`, default `20`. |
+
+Filters combine with AND. Response:
+
+```json
+{
+  "items": [],
+  "total": 42,
+  "page": 0,
+  "size": 20
+}
+```
+
+`items` holds `AdminUserDto` records and `total` counts every match across all pages. `400 Bad Request` for a negative
+`page`, a `page` so large that `page × size` exceeds 2,147,483,647, a `size` outside `1`–`100`, an unsupported `role`,
+or a value that is not of the parameter's type.
+
+### GET `/admin/users/{username}`
+
+Returns one `AdminUserDto`. `404 Not Found` for an unknown username.
+
+### PUT `/admin/users/{username}/roles/{role}`
+
+Grants `role` and returns the updated `AdminUserDto`. No request body. Granting a role the account already holds
+changes nothing and still returns `200 OK`. Every other role the account holds is kept.
+
+If the account has a pending role request for the granted role, that request is marked `APPROVED` with the acting
+admin as `resolvedBy`, so the request queue and the account's own request history agree with its roles.
+
+### DELETE `/admin/users/{username}/roles/{role}`
+
+Revokes `role` and returns the updated `AdminUserDto`. Revoking a role the account does not hold changes nothing
+and still returns `200 OK`. After `ROLE_EDITOR` is revoked the account may open a new role request for it.
+
+For both role endpoints `role` must be exactly `ROLE_USER`, `ROLE_EDITOR` or `ROLE_ADMIN`; anything else, including
+the reserved `ROLE_POWER_USER`, is `400 Bad Request`. An unknown username is `404 Not Found`.
+
+### PUT `/admin/users/{username}/enabled`
+
+Request body `{"enabled": true}` or `{"enabled": false}`. Enables or disables the account and returns the updated
+`AdminUserDto`. Repeating the current state changes nothing and returns `200 OK`. `400 Bad Request` when `enabled` is
+missing or is not a JSON boolean (strings and numbers such as `"false"` or `0` are refused); `404 Not Found` for an
+unknown username. Enabling an account does not clear a failed-login lockout.
+
+### Last administrator
+
+The last enabled account holding `ROLE_ADMIN` cannot lose `ROLE_ADMIN` and cannot be disabled, whether the request
+comes from that account or from another one: `409 Conflict`. A disabled account does not count as an administrator.
+The check and the change run in one transaction that first takes a database lock shared by every user-management
+change, so concurrent requests cannot each remove what the other counted as the remaining administrator. The
+`local-user` command does not take part in this guard.
+
+### Errors and audit
+
+Errors use the common body:
+
+```json
+{
+  "message": "The last enabled administrator cannot be disabled.",
+  "statusCode": 409,
+  "data": {"error": "409 The last enabled administrator cannot be disabled."}
+}
+```
+
+Each grant, revoke, enable and disable is logged at `INFO` with the acting admin, the target account, the action and
+whether anything changed.
