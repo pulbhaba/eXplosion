@@ -293,6 +293,16 @@ Public endpoint rate limiting:
 - Configure the limit with `APP_AUTH_RATE_LIMIT_MAX_REQUESTS` and `APP_AUTH_RATE_LIMIT_WINDOW` (an ISO-8601 duration,
   such as `PT1M`). Limits are in-memory and reset when the application restarts; deployments with multiple instances
   should use a shared edge/API gateway limiter for cluster-wide enforcement.
+- Behind a reverse proxy, the client IP comes from `X-Forwarded-For` only when the immediate peer matches
+  `server.tomcat.remoteip.internal-proxies` (env: `APP_AUTH_TRUSTED_PROXIES`, a Java regular expression matched
+  against the whole peer IP; default: loopback only, `127\.\d+\.\d+\.\d+|0:0:0:0:0:0:0:1|::1`; empty trusts no
+  peer). The right-most `X-Forwarded-For` entry that is not a trusted proxy is the client. From a trusted proxy,
+  `X-Forwarded-Proto` also sets the request scheme (and port), which affects absolute redirects such as the login
+  page; the token issuer stays `app.auth.issuer`. `X-Real-IP` is not read.
+- The proxy must overwrite or append to `X-Forwarded-For` with the address it received the request from (Nginx:
+  `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`) and should send `X-Forwarded-Proto`. Trust only
+  the proxy's own address: in Docker, give the proxy a fixed IP and do not trust the whole network, because traffic
+  to a published port can arrive from the network's gateway address.
 
 Account lockout:
 
