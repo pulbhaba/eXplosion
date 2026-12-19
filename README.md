@@ -20,7 +20,7 @@ This repository is organized as a Gradle multi-module project.
 
 ## Key Features
 
-- Spring Boot 3.3.x, Java 21
+- Spring Boot 3.3.x, Java 17
 - OAuth2 Authorization Server (`spring-security-oauth2-authorization-server:1.3.x`)
 - Bearer-token JSON API under `/user/**` and `/admin/**`; `/public/**` is open
 - Token lifetimes and OAuth2 client registration configurable via properties/env vars
@@ -30,7 +30,8 @@ This repository is organized as a Gradle multi-module project.
 
 ## Prerequisites
 
-- Java 21 (Gradle toolchain is configured and can provision JDK 21 automatically)
+- JDK 17. The Gradle toolchain targets Java 17 and does not download a JDK, so Gradle must find a JDK 17 installation
+  (for example through `JAVA_HOME` or a standard install location).
 - Gradle (wrapper included)
 - MySQL 8.x running locally with a database named `auth` and credentials configured (see Configuration)
 
@@ -502,7 +503,8 @@ See the `docs/` directory for detailed guides:
 
 ## Remaining Tasks
 
-See `REMAINING_TASKS.md` for a list of pending tasks and future improvements.
+Pending tasks and future improvements are tracked as
+[GitHub issues](https://github.com/pulbhaba/albedo-auth/issues).
 
 ## License
 
@@ -510,8 +512,12 @@ This project is licensed under the terms of the `LICENSE` file included in this 
 
 ## Environment & Compatibility
 
-- Java 21 is required. The Gradle toolchain in the root `build.gradle` enforces and can provision JDK 21 automatically:
-    - `java.toolchain.languageVersion = JavaLanguageVersion.of(21)` for all subprojects.
+- Java 17 is required. The root `build.gradle` sets the toolchain for all subprojects:
+    - `java.toolchain.languageVersion = JavaLanguageVersion.of(17)`.
+    - No toolchain resolver is configured, so a JDK 17 must be installed where Gradle can find it. Gradle itself may
+      run on a newer JDK (CI runs it on JDK 21) and still compiles and tests with the JDK 17 toolchain.
+- The container image (`auth-api/Dockerfile`) builds with `eclipse-temurin:17-jdk` and runs on
+  `eclipse-temurin:17-jre`.
 - Spring Boot 3.3.x baseline. Notable implications compared to older Boot 2.x line:
     - Jakarta namespace (`jakarta.*`) for JPA/Servlet APIs.
     - Spring Authorization Server upgraded to 1.3.x.
