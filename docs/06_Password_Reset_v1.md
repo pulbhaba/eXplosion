@@ -70,15 +70,23 @@ INFO  PasswordServiceImpl - The encrypted key for password reset is: NsAq4th5PwX
     - Token exists
     - Not expired
     - Not previously used (`passwordChanged` flag)
-4. On success, the user’s password is encoded via the configured `PasswordEncoder` and saved.
-5. The reset request is flagged `passwordChanged = true` to prevent reuse.
+    - Created within `app.auth.password-reset-token-ttl` (env `APP_AUTH_PASSWORD_RESET_TOKEN_TTL`, default `PT15M`)
+4. Login sessions of the account are expired in the session registry (`CredentialRevocation`).
+5. In one transaction, the request row is locked and checked again, the user's password is encoded via the configured
+   `PasswordEncoder` and saved, the request is flagged `passwordChanged = true`, the account's other open requests are
+   flagged `expired = true`, and every `oauth2_authorization` row of the account is deleted. Any failure rolls all of
+   it back.
+6. Login sessions are expired again, for any that signed in during the change.
+
+The self-service `PUT /user/me/password` uses the same `CredentialRevocation`, so both flows revoke refresh tokens,
+authorization codes and login sessions alike. Access tokens already issued stay valid until they expire.
 
 ### Responses
 
-- `200 OK` with the updated `UserDto` (sensitive fields such as the encoded password must be ignored by clients).
-- `401 Unauthorized` with `ErrorDto` when the token does not match a stored request or has already been used.
-- `500 Internal Server Error` if the encrypted key cannot be decrypted (the current implementation rethrows as a runtime
-  exception).
+- `200 OK` with `{"message": "Password successfully changed."}`.
+- `401 Unauthorized` with `ErrorDto` when the key cannot be decrypted, does not match a stored request, has already
+  been used, or has expired.
+- `400 Bad Request` when the new password does not meet the password policy.
 
 ## Data Model Notes
 
@@ -94,16 +102,15 @@ INFO  PasswordServiceImpl - The encrypted key for password reset is: NsAq4th5PwX
   - For `email`, configure the sub-provider via `notification.email.provider` (`smtp`, `ses`, or `sendgrid`).
   - For `sms`, configure the sub-provider via `notification.sms.provider` (currently only `sns`).
 - **Reset Link:** The notification sends a link in the format `https://{frontend-url}/password-reset/{encryptedKey}`. Configure the base via `notification.frontend-url`.
-- **Token lifetime:** The current implementation relies on the repository query to exclude expired tokens, but no
-  automatic expiry timestamp is set yet. Consider extending the entity to record an expiration instant.
+- **Token lifetime:** A token expires `app.auth.password-reset-token-ttl` after its request was created.
 - **Security logging:** Logs include the encrypted token. Rotate logs or mask tokens before moving to production.
-- **Rate limiting:** Add throttling on the reset request endpoint to prevent abuse.
+- **Rate limiting:** The reset request endpoint is throttled per client IP by `PublicEndpointRateLimitFilter`;
+  behind a proxy, set `APP_AUTH_TRUSTED_PROXIES` (see the README).
 - **Global error mapping:** Hook `UsernameNotFoundException` into a `404` response once public disclosure is acceptable
-  and add a dedicated handler for decryption failures to return `400 Bad Request`.
+  (an undecryptable reset key already returns `401 Unauthorized`).
 
 ## Future Enhancements
 
 - Wire notifications to send the `requestKey` via configured channels.
-- Add configurable validity periods and automatic expiration for reset requests.
 - Record the requesting IP and user agent in `PasswordChangeRequest` for audit trails.
 - Provide localisation-ready email/SMS templates referencing the reset URL.

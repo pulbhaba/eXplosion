@@ -21,6 +21,7 @@ import org.modelmapper.ModelMapper;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -34,6 +35,7 @@ class PasswordServiceImplTest {
     @Mock private ModelMapper modelMapper;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private PasswordResetNotificationService passwordResetNotificationService;
+    @Mock private CredentialRevocation credentialRevocation;
 
     private SecretKey symKey;
 
@@ -49,7 +51,8 @@ class PasswordServiceImplTest {
                         modelMapper,
                         passwordEncoder,
                         symKey,
-                        passwordResetNotificationService);
+                        passwordResetNotificationService,
+                        credentialRevocation);
         org.springframework.test.util.ReflectionTestUtils.setField(
                 passwordService, "tokenTtl", "PT15M");
     }
@@ -73,36 +76,100 @@ class PasswordServiceImplTest {
     }
 
     @Test
-    void changePassword_success() {
-        PasswordChangeDto requestDto = new PasswordChangeDto();
-        requestDto.setNewPassword("NewPassword1!");
-
-        String randomString = "RANDOM123456789012";
-        Long requestId = 100L;
-        String rawKey = requestId + "|" + randomString;
-        String encryptedKey = PasswordTools.encrypt(PasswordTools.urlAlgorithm, rawKey, symKey);
-        requestDto.setRequestKey(encryptedKey);
-
+    void changePassword_success_savesPasswordInsideTheRevocation() {
         User user = new User();
         user.setUsername("testuser");
-
-        PasswordChangeRequest resetRequest = new PasswordChangeRequest();
-        resetRequest.setUser(user);
-        resetRequest.setCreatedTime(LocalDateTime.now());
+        PasswordChangeRequest resetRequest = resetRequest(user, LocalDateTime.now());
+        PasswordChangeRequest otherOpen = resetRequest(user, LocalDateTime.now());
+        otherOpen.setId(101L);
+        PasswordChangeDto requestDto = requestDto(resetRequest);
 
         when(passwordResetRequestRepository.findOneByIdAndRandomStringNotExpired(
-                        requestId, randomString))
+                        100L, RANDOM_STRING))
                 .thenReturn(Optional.of(resetRequest));
+        when(passwordResetRequestRepository.findByIdForUpdate(100L))
+                .thenReturn(Optional.of(resetRequest));
+        when(passwordResetRequestRepository.findByUserAndIdNot(user, 100L))
+                .thenReturn(List.of(otherOpen));
         when(passwordEncoder.encode("NewPassword1!")).thenReturn("encodedNewPass");
-        when(userRepository.save(user)).thenReturn(user);
+        runRevocationChange();
 
         Map<String, String> result = passwordService.changePassword(requestDto);
 
-        assertNotNull(result);
         assertEquals("Password successfully changed.", result.get("message"));
+        assertEquals("encodedNewPass", user.getPassword());
         assertTrue(resetRequest.getPasswordChanged());
+        assertTrue(otherOpen.getExpired());
+        verify(credentialRevocation).replaceCredentials(eq("testuser"), any(Runnable.class));
         verify(userRepository).save(user);
         verify(passwordResetRequestRepository).save(resetRequest);
+        verify(passwordResetRequestRepository).save(otherOpen);
+    }
+
+    @Test
+    void changePassword_tokenUsedConcurrently_isRejectedUnderTheLock() {
+        User user = new User();
+        user.setUsername("testuser");
+        PasswordChangeRequest seen = resetRequest(user, LocalDateTime.now());
+        PasswordChangeRequest locked = resetRequest(user, LocalDateTime.now());
+        locked.setPasswordChanged(true);
+
+        when(passwordResetRequestRepository.findOneByIdAndRandomStringNotExpired(
+                        100L, RANDOM_STRING))
+                .thenReturn(Optional.of(seen));
+        when(passwordResetRequestRepository.findByIdForUpdate(100L))
+                .thenReturn(Optional.of(locked));
+        runRevocationChange();
+
+        assertThrows(
+                UnauthorizedException.class,
+                () -> passwordService.changePassword(requestDto(seen)));
+        verifyNoInteractions(userRepository, passwordEncoder);
+    }
+
+    @Test
+    void changePassword_malformedKey_isUnauthorized() {
+        PasswordChangeDto requestDto = new PasswordChangeDto();
+        requestDto.setNewPassword("NewPassword1!");
+        requestDto.setRequestKey("not-a-key");
+
+        assertThrows(UnauthorizedException.class, () -> passwordService.changePassword(requestDto));
+        requestDto.setRequestKey(
+                PasswordTools.encrypt(PasswordTools.urlAlgorithm, "no-separator", symKey));
+        assertThrows(UnauthorizedException.class, () -> passwordService.changePassword(requestDto));
+        verifyNoInteractions(passwordResetRequestRepository, credentialRevocation);
+    }
+
+    private static final String RANDOM_STRING = "RANDOM123456789012";
+
+    private PasswordChangeRequest resetRequest(User user, LocalDateTime createdTime) {
+        PasswordChangeRequest resetRequest = new PasswordChangeRequest();
+        resetRequest.setId(100L);
+        resetRequest.setRandomString(RANDOM_STRING);
+        resetRequest.setUser(user);
+        resetRequest.setCreatedTime(createdTime);
+        return resetRequest;
+    }
+
+    private PasswordChangeDto requestDto(PasswordChangeRequest resetRequest) {
+        PasswordChangeDto requestDto = new PasswordChangeDto();
+        requestDto.setNewPassword("NewPassword1!");
+        requestDto.setRequestKey(
+                PasswordTools.encrypt(
+                        PasswordTools.urlAlgorithm,
+                        resetRequest.getId() + "|" + resetRequest.getRandomString(),
+                        symKey));
+        return requestDto;
+    }
+
+    /** Lets the mocked revocation run the password change as the real one does. */
+    private void runRevocationChange() {
+        when(credentialRevocation.replaceCredentials(anyString(), any(Runnable.class)))
+                .thenAnswer(
+                        invocation -> {
+                            invocation.<Runnable>getArgument(1).run();
+                            return new CredentialRevocation.Result(0, 0);
+                        });
     }
 
     @Test
@@ -124,6 +191,7 @@ class PasswordServiceImplTest {
                 .thenReturn(Optional.of(resetRequest));
 
         assertThrows(UnauthorizedException.class, () -> passwordService.changePassword(requestDto));
+        verifyNoInteractions(credentialRevocation);
     }
 
     @Test
