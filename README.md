@@ -156,6 +156,15 @@ in, and `local-user enable` restores access.
 Public self-registration always creates an enabled `ROLE_USER` account. The registration endpoint ignores
 client-supplied IDs, roles, and enabled state.
 
+### Username rules
+
+New usernames (registration, `local-user add`, `UserService#createUser`) must be 3–32 characters of ASCII
+letters, digits, `_`, `-` or `.`, start with a letter or digit, and contain no `..` and no trailing `.`. The names
+`me`, `api`, `user`, `users`, `public`, `oauth2`, `login`, `logout`, `null` and `undefined` are reserved (ignoring
+case). Usernames are unique ignoring case. Accounts created before this rule keep working; see
+[Username policy](docs/03_User_Registration_v1.md#username-policy) for the details and for handling existing
+non-compliant names.
+
 ## Configuration
 
 Most configuration lives in `auth-api/src/main/resources/application.properties` (and `application-dev.yaml`). You can

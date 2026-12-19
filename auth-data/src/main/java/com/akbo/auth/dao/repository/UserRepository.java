@@ -21,6 +21,12 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
     @Query("select u from User u where u.username = :username")
     Optional<User> findByUsernameForUpdate(@Param("username") final String username);
 
+    /**
+     * Whether any account uses {@code username}, ignoring case. Usernames are unique ignoring case
+     * on every database, not only where the column collation is case-insensitive.
+     */
+    boolean existsByUsernameIgnoreCase(final String username);
+
     /** Whether any account uses {@code emailAddress}, ignoring case. */
     boolean existsByEmailAddressIgnoreCase(final String emailAddress);
 

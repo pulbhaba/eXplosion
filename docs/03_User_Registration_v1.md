@@ -75,10 +75,13 @@ Creates a new user using the supplied profile data.
   `emailAddress` is required. `displayName` (pen name), `firstName` and `lastName` are optional; values are trimmed
   and blank means unset. `displayName` is 1–50 characters, names at most 100, and none may contain control or
   invisible formatting characters.
-- **Failure behaviour:** `400 Bad Request` before persistence for a missing username, a weak password, an invalid
-  profile field, a username equal to a registered OAuth client id, or the reserved username `me`. `409 Conflict`
-  with a generic message when the username is taken or the email address is used by another account (compared
-  case-insensitively). Neither response includes any data of the existing account.
+- **Username:** must meet the [username policy](#username-policy). The value is not trimmed.
+- **Failure behaviour:** `400 Bad Request` before persistence for a missing username, a username outside the
+  policy (message: the `UsernamePolicy.INVALID_MESSAGE` text), a reserved username or one equal to a registered
+  OAuth client id (`This username is not available.`), a weak password, or an invalid profile field.
+  `409 Conflict` with the generic `This username is not available.` when the username is taken, ignoring case, and
+  a generic message when the email address is used by another account (compared case-insensitively). Neither
+  response includes any data of the existing account.
 
 Example request:
 
@@ -181,13 +184,67 @@ Together, these steps cover user provisioning, secure password establishment, an
 
 - **Password strength:** Registration and password reset passwords must be at least 12 characters long and contain an
   uppercase letter, a lowercase letter, a digit, and a special character. Whitespace is not allowed.
-- **Unique username:** Enforced at the database level (`users.username` unique constraint) and honoured by
-  `UserServiceImpl`.
+- **Username policy:** see [Username policy](#username-policy).
+- **Unique username:** Usernames are unique ignoring case. Registration, `UserService#createUser` and the
+  `local-user` CLI refuse a name that differs only in case from an existing one, on MySQL and H2 alike
+  (`409 Conflict` for registration and `createUser`). `UserService#createUser` returns an existing account only
+  when the id or the exact, case-sensitive username matches. The `users.username` unique constraint (case- and
+  accent-insensitive under MySQL's default `utf8mb4_0900_ai_ci` collation) backs this up.
 - **Password reset token:** The combination of request ID and random string must match an unexpired row in
   `password_change_request`; once used it is flagged to prevent reuse.
 - **Password storage:** All passwords are encoded with the configured `PasswordEncoder`; raw passwords never persist.
 - **Account status flags:** `User` entities default to non-expired, non-locked, and credentials-valid states; only the
   `enabled` flag is mutable through registration operations.
+
+## Username policy
+
+`UsernamePolicy` in `auth-client` is the single rule for new usernames. A username appears in URL paths
+(`/user/{username}`, `/admin/users/{username}`, `/public/user/{username}/reset-password`), as the access token
+`sub` and as the fallback author name, so it is limited to characters that survive a path segment unchanged:
+
+- 3 to 32 characters;
+- ASCII letters `A–Z` `a–z`, digits `0–9`, underscore `_`, hyphen `-` and dot `.` only;
+- starts with a letter or digit;
+- no two consecutive dots, and does not end with a dot;
+- not a reserved name, compared ignoring case: `me`, `api`, `user`, `users`, `public`, `oauth2`, `login`,
+  `logout`, `null`, `undefined`.
+
+Equivalent regular expression (also exposed as `UsernamePolicy.PATTERN`), applied after the reserved-name check:
+
+```
+^(?=.{3,32}$)(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9_.-]*(?<!\.)$
+```
+
+Case is kept as entered, but uniqueness ignores case (`Alice` and `alice` cannot both exist). `admin` is not
+reserved, so the documented bootstrap command `local-user add --username admin` keeps working.
+
+The policy applies where accounts are created: `POST /public/user/register`, `UserService#createUser(UserDto)` for a
+new account, and `local-user add`. Sign-up forms should mirror the same rule so users see the error before
+submitting.
+
+### Accounts created before the policy
+
+Existing accounts whose username breaks the policy keep working: password sign-in, token refresh, `/user/me`,
+`local-user enable` and `local-user disable` look the account up by its stored name and do not apply the policy. A
+name containing `/`, `\`, `%` or `;`, or a `.`/`..` name, may still be unreachable through
+`/admin/users/{username}` because Spring Security's firewall or the browser rejects or rewrites the path. An
+admin can:
+
+1. Find such accounts with a read-only query, for example on MySQL:
+   `SELECT id, username FROM users WHERE NOT REGEXP_LIKE(username, '^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$', 'c')
+   OR username LIKE '%..%' OR username LIKE '%.' OR LOWER(username) IN ('me', 'api', 'user', 'users', 'public',
+   'oauth2', 'login', 'logout', 'null', 'undefined');`
+2. Use `local-user disable --username '<name>'` / `enable` for sign-in control, which works for any stored name.
+3. To rename an account, ask the owner, then update `users.username` directly in the database during a quiet
+   period. The rename signs the owner out (existing tokens carry the old `sub`), and content in other services
+   that refers to the old username must be updated the same way. There is no rename endpoint.
+
+### Social login
+
+Social login (disabled by default) provisions accounts with the provider email address as the username, so those
+usernames contain `@` and may exceed 32 characters; the policy is not applied to them. `@` is accepted by the
+default firewall in a path segment, so such accounts can be managed. Deriving policy-compliant usernames for
+federated accounts needs a separate federated-identity link and is left for a later change.
 
 ## Current Limitations & Next Steps
 

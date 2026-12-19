@@ -8,6 +8,8 @@ import com.akbo.auth.dao.entity.UserRole;
 import com.akbo.auth.dao.repository.UserRepository;
 import com.akbo.auth.dto.Role;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
@@ -103,6 +105,53 @@ class LocalUserCommandServiceIntegrationTest {
                 .isInstanceOf(LocalUserCliException.class)
                 .hasMessageContaining("at least 12 characters");
         assertThat(userRepository.findByUsername("cli-weak")).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ab", "bad name", "bad/name", "bad..name", "bad.", ".bad", "üser"})
+    void addUser_rejectsUsernameOutsidePolicy(final String username) {
+        assertThatThrownBy(
+                        () ->
+                                commandService.addUser(
+                                        username, PASSWORD, Set.of(), null, null, null, true))
+                .isInstanceOf(LocalUserCliException.class)
+                .hasMessageStartingWith("Invalid username");
+        assertThat(userRepository.findByUsername(username)).isEmpty();
+    }
+
+    @Test
+    void addUser_rejectsReservedUsername() {
+        assertThatThrownBy(
+                        () ->
+                                commandService.addUser(
+                                        "Me", PASSWORD, Set.of(), null, null, null, true))
+                .isInstanceOf(LocalUserCliException.class)
+                .hasMessageContaining("reserved");
+        assertThat(userRepository.findByUsername("Me")).isEmpty();
+    }
+
+    @Test
+    void addUser_rejectsUsernameDifferingOnlyInCase() {
+        commandService.addUser("cli-case", PASSWORD, Set.of(), null, null, null, true);
+
+        assertThatThrownBy(
+                        () ->
+                                commandService.addUser(
+                                        "CLI-Case", PASSWORD, Set.of(), null, null, null, true))
+                .isInstanceOf(LocalUserCliException.class)
+                .hasMessageContaining("already exists");
+        assertThat(userRepository.findByUsername("CLI-Case")).isEmpty();
+    }
+
+    @Test
+    void setEnabled_stillManagesAccountCreatedBeforeThePolicy() {
+        User legacy = new User();
+        legacy.setUsername("legacy user@example");
+        legacy.setPassword(passwordEncoder.encode(PASSWORD));
+        legacy.setEnabled(true);
+        userRepository.saveAndFlush(legacy);
+
+        assertThat(commandService.setEnabled("legacy user@example", false).enabled()).isFalse();
     }
 
     @Test

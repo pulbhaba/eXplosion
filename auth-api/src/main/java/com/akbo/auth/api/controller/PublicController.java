@@ -6,6 +6,7 @@ import com.akbo.auth.dto.PasswordChangeDto;
 import com.akbo.auth.dto.Role;
 import com.akbo.auth.dto.UserDto;
 import com.akbo.auth.exception.BadRequestException;
+import com.akbo.auth.util.UsernamePolicy;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.web.bind.annotation.*;
@@ -17,8 +18,6 @@ import java.util.Set;
 @RestController
 @RequestMapping("public/")
 public class PublicController {
-    private static final String RESERVED_USERNAME = "me";
-
     private final PasswordService passwordService;
     private final UserService userService;
     private final RegisteredClientRepository registeredClientRepository;
@@ -36,13 +35,11 @@ public class PublicController {
 
     @PostMapping("user/register")
     public UserDto registerUser(@RequestBody final UserDto userDto) {
+        // Format and reserved names ("me": /user/me always means the caller's own account).
+        UsernamePolicy.validate(userDto.getUsername());
         // A token's subject is either a username or a client id, so the two must never collide.
-        // "me" is reserved: /user/me always means the caller's own account.
-        if (userDto.getUsername() != null
-                && (RESERVED_USERNAME.equalsIgnoreCase(userDto.getUsername())
-                        || registeredClientRepository.findByClientId(userDto.getUsername())
-                                != null)) {
-            throw new BadRequestException("This username is not available.");
+        if (registeredClientRepository.findByClientId(userDto.getUsername()) != null) {
+            throw new BadRequestException(UsernamePolicy.NOT_AVAILABLE_MESSAGE);
         }
         final UserDto registration = new UserDto();
         registration.setUsername(userDto.getUsername());
