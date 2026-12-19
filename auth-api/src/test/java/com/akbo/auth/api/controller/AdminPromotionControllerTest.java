@@ -15,7 +15,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.core.Authentication;
 
 import java.util.List;
 
@@ -40,7 +41,7 @@ class AdminPromotionControllerTest {
 
     @Test
     void approvePromotionRequest_usesAuthenticatedAdminSubject() {
-        Jwt jwt = jwt("admin");
+        Authentication admin = admin("admin");
         RoleUpdateRequestResolutionDto resolution = new RoleUpdateRequestResolutionDto();
         resolution.setReason("reviewed");
         RoleUpdateRequestDto dto = new RoleUpdateRequestDto();
@@ -49,30 +50,26 @@ class AdminPromotionControllerTest {
                 .thenReturn(dto);
 
         ResponseEntity<RoleUpdateRequestDto> response =
-                controller.approvePromotionRequest(12L, jwt, resolution);
+                controller.approvePromotionRequest(12L, admin, resolution);
 
         assertEquals(RoleUpdateRequestStatus.APPROVED, response.getBody().getStatus());
     }
 
     @Test
     void rejectPromotionRequest_usesEmptyResolutionWhenBodyIsMissing() {
-        Jwt jwt = jwt("admin");
+        Authentication admin = admin("admin");
         RoleUpdateRequestDto dto = new RoleUpdateRequestDto();
         dto.setStatus(RoleUpdateRequestStatus.REJECTED);
         when(roleUpdateRequestService.rejectRequest(eq(12L), eq("admin"), any())).thenReturn(dto);
 
         ResponseEntity<RoleUpdateRequestDto> response =
-                controller.rejectPromotionRequest(12L, jwt, null);
+                controller.rejectPromotionRequest(12L, admin, null);
 
         assertEquals(RoleUpdateRequestStatus.REJECTED, response.getBody().getStatus());
         verify(roleUpdateRequestService).rejectRequest(eq(12L), eq("admin"), any());
     }
 
-    private Jwt jwt(final String subject) {
-        return Jwt.withTokenValue("token")
-                .header("alg", "none")
-                .subject(subject)
-                .claim("roles", List.of("ROLE_ADMIN"))
-                .build();
+    private Authentication admin(final String username) {
+        return new TestingAuthenticationToken(username, "n/a", "ROLE_ADMIN");
     }
 }

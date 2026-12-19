@@ -65,7 +65,14 @@ The Albedo Auth service is organized as a multi-module Gradle project:
 The authenticated API surface is intentionally small and composed of:
 
 1. **UserController (`/user`)**
-    - `GET /user/{username}` – Retrieve a user profile (requires authentication).
+    - `GET /user/{username}` – Retrieve an account record (the account itself or `ROLE_ADMIN`).
+    - `POST /user/role-requests`, `GET /user/role-requests/me` – Request `ROLE_EDITOR` and list own requests.
+    - `POST /user/logout` – Revoke the caller's tokens.
+
+   **AdminPromotionController (`/admin/promotions`)** – `ROLE_ADMIN` only.
+    - `GET /admin/promotions`, `POST /admin/promotions/{id}/approve|reject` – Review role requests.
+
+   Roles are independent permissions; see `04_Roles_and_Permissions_v1.md`.
 
 2. **PublicController (`/public`)**
     - `POST /public/user/register` – Self-service registration.

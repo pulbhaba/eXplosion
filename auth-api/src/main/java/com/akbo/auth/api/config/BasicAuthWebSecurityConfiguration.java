@@ -9,10 +9,18 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.core.convert.converter.Converter;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -24,11 +32,13 @@ import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -50,6 +60,54 @@ public class BasicAuthWebSecurityConfiguration {
 
     private final SocialLoginProperties socialLoginProperties;
 
+    /**
+     * The JSON API under {@code /admin/**} and {@code /user/**} accepts bearer tokens only. It is
+     * stateless and offers neither form login nor HTTP Basic, so credentials a browser attaches on
+     * its own (the hosted-login session cookie, cached Basic credentials) never authorise a call
+     * and cross-site request forgery is not a vector.
+     */
+    @Bean
+    @Order(Ordered.HIGHEST_PRECEDENCE + 1)
+    public SecurityFilterChain apiFilterChain(
+            final HttpSecurity http, final RegisteredClientRepository registeredClientRepository)
+            throws Exception {
+        http.securityMatcher("/admin/**", "/user/**")
+                .authorizeHttpRequests(
+                        requests ->
+                                requests.requestMatchers("/admin/**")
+                                        .hasRole("ADMIN")
+                                        .anyRequest()
+                                        .access(userAccount(registeredClientRepository)))
+                .sessionManagement(
+                        session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .csrf(AbstractHttpConfigurer::disable)
+                .cors(withDefaults())
+                .oauth2ResourceServer(
+                        oauth2 ->
+                                oauth2.jwt(
+                                        jwt ->
+                                                jwt.jwtAuthenticationConverter(
+                                                        jwtAuthenticationConverter())));
+        return http.build();
+    }
+
+    /**
+     * Self-service endpoints act on a user account. A token whose subject is a registered OAuth
+     * client (for example one issued by the {@code client_credentials} grant) is not an account,
+     * even when an account happens to share the client's id.
+     */
+    private static AuthorizationManager<RequestAuthorizationContext> userAccount(
+            final RegisteredClientRepository registeredClientRepository) {
+        return (authentication, context) -> {
+            final Authentication caller = authentication.get();
+            return new AuthorizationDecision(
+                    caller != null
+                            && caller.isAuthenticated()
+                            && !(caller instanceof AnonymousAuthenticationToken)
+                            && registeredClientRepository.findByClientId(caller.getName()) == null);
+        };
+    }
+
     @Bean
     public SecurityFilterChain filterChain(
             HttpSecurity http, ApplicationContext context, UserService userService)
@@ -60,11 +118,7 @@ public class BasicAuthWebSecurityConfiguration {
         http.userDetailsService(username -> toPrincipal(userService.loadUserByUsername(username)));
         http.authorizeHttpRequests(
                         requests ->
-                                requests.requestMatchers("/admin/**")
-                                        .hasRole("ADMIN")
-                                        .requestMatchers("/user/**")
-                                        .authenticated()
-                                        .requestMatchers("/public/**", "/login/**", "/oauth2/**")
+                                requests.requestMatchers("/public/**", "/login/**", "/oauth2/**")
                                         .permitAll()
                                         .anyRequest()
                                         .authenticated())

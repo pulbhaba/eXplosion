@@ -29,7 +29,6 @@ Returned by both controllers and mapped from the `User` entity.
   "createdBy": "system",
   "lastUpdatedBy": "system",
   "username": "sample-user",
-  "password": null,
   "firstName": "Sample",
   "lastName": "User",
   "emailAddress": "sample@albedo.dev",
@@ -42,7 +41,7 @@ Returned by both controllers and mapped from the `User` entity.
 
 Notes:
 
-- `password` contains the encoded password hash when returned by the API; clients must treat it as read-only.
+- `password` is accepted on input only. It is never included in a response, neither as plain text nor as a hash.
 - `roles` serialises the `Set<Role>` that is mapped in `UserServiceImpl#createUser`.
 
 ### PasswordChangeDto
@@ -73,7 +72,8 @@ Creates a new user using the supplied profile data.
   approval or local operator provisioning.
 - **Success response:** `200 OK` with the stored `UserDto`. If the username already exists, the existing user is
   returned unchanged; public callers cannot target an account by `id`.
-- **Failure behaviour:** Weak passwords are rejected with `400 Bad Request` before persistence.
+- **Failure behaviour:** Weak passwords are rejected with `400 Bad Request` before persistence, as are
+  usernames equal to a registered OAuth client id.
 
 Example request:
 
@@ -93,13 +93,16 @@ Example request:
 
 ### GET `/user/{username}`
 
-Reads a user profile.
+Reads an account record.
 
 - **Controller method:** `UserController#getUser`
+- **Authorization:** the account itself or a `ROLE_ADMIN`. Any other caller receives `403 Forbidden`, whether or
+  not the account exists.
 - **Path parameters:** `username` – exact username stored in the database.
 - **Success response:** `200 OK` with `UserDto` payload.
-- **Failure behaviour:** a `UsernameNotFoundException` propagates if the user does not exist. The global handler does
-  not yet translate this into a 404, so clients currently receive a 500 error for unknown users.
+- **Authentication:** bearer access token of a user account.
+- **Failure behaviour:** a `ROLE_ADMIN` asking for an account that does not exist receives `404 Not Found` with the
+  standard error body. Other callers receive `403` before any lookup.
 
 Example response:
 

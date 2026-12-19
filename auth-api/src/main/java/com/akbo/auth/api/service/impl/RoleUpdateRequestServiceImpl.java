@@ -26,6 +26,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class RoleUpdateRequestServiceImpl implements RoleUpdateRequestService {
 
+    private static final Role REQUESTABLE_ROLE = Role.ROLE_EDITOR;
     private static final String MISSING_REQUEST = "Role update request was not found.";
     private static final String REQUEST_NOT_PENDING = "Role update request is already resolved.";
 
@@ -83,9 +84,16 @@ public class RoleUpdateRequestServiceImpl implements RoleUpdateRequestService {
             final Long requestId,
             final String adminUsername,
             final RoleUpdateRequestResolutionDto resolution) {
-        final RoleUpdateRequest request = loadPendingRequest(requestId);
+        final RoleUpdateRequest request = loadRequest(requestId);
+        if (request.getStatus() == RoleUpdateRequestStatus.APPROVED) {
+            // Approving twice is a no-op: the first resolution and the account's roles stand
+            return mapToDto(request);
+        }
+        requirePending(request);
+        requireRequestableRole(request.getRequestedRole());
         final User user = request.getUser();
 
+        // Approval only ever adds the requested role; every role the account holds is kept
         if (!hasRole(user, request.getRequestedRole())) {
             if (user.getAuthorities() == null) {
                 user.setAuthorities(new HashSet<>());
@@ -104,7 +112,8 @@ public class RoleUpdateRequestServiceImpl implements RoleUpdateRequestService {
             final Long requestId,
             final String adminUsername,
             final RoleUpdateRequestResolutionDto resolution) {
-        final RoleUpdateRequest request = loadPendingRequest(requestId);
+        final RoleUpdateRequest request = loadRequest(requestId);
+        requirePending(request);
         resolve(request, RoleUpdateRequestStatus.REJECTED, adminUsername, resolution);
         return mapToDto(roleUpdateRequestRepository.save(request));
     }
@@ -114,20 +123,26 @@ public class RoleUpdateRequestServiceImpl implements RoleUpdateRequestService {
             throw new BadRequestException("requestedRole is required.");
         }
 
-        if (request.getRequestedRole() != Role.ROLE_EDITOR) {
+        requireRequestableRole(request.getRequestedRole());
+    }
+
+    /** Role requests grant {@code ROLE_EDITOR} only; no other role is requestable or approvable. */
+    private void requireRequestableRole(final Role role) {
+        if (role != REQUESTABLE_ROLE) {
             throw new BadRequestException("Only ROLE_EDITOR requests are supported.");
         }
     }
 
-    private RoleUpdateRequest loadPendingRequest(final Long requestId) {
-        final RoleUpdateRequest request =
-                roleUpdateRequestRepository
-                        .findById(requestId)
-                        .orElseThrow(() -> new NotFoundException(MISSING_REQUEST));
+    private RoleUpdateRequest loadRequest(final Long requestId) {
+        return roleUpdateRequestRepository
+                .findById(requestId)
+                .orElseThrow(() -> new NotFoundException(MISSING_REQUEST));
+    }
+
+    private void requirePending(final RoleUpdateRequest request) {
         if (request.getStatus() != RoleUpdateRequestStatus.PENDING) {
             throw new BadRequestException(REQUEST_NOT_PENDING);
         }
-        return request;
     }
 
     private User loadUser(final String username) {
