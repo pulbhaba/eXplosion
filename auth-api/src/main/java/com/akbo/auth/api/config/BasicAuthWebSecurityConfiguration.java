@@ -16,7 +16,12 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
@@ -151,22 +156,51 @@ public class BasicAuthWebSecurityConfiguration {
                         .toList());
     }
 
-    /** Adds the same {@code roles} claim the password grant issues to authorization-code tokens. */
+    /**
+     * Adds the same {@code roles} claim the password grant issues to tokens built by the framework
+     * (authorization-code and refresh-token grants). Roles are read from the database at issue time
+     * rather than from the principal stored at login, so a role change takes effect on the next
+     * refresh. An account that no longer exists or can no longer sign in is refused a new token.
+     */
     @Bean
-    public OAuth2TokenCustomizer<JwtEncodingContext> rolesClaimCustomizer() {
+    public OAuth2TokenCustomizer<JwtEncodingContext> rolesClaimCustomizer(
+            final UserService userService) {
         return context -> {
             if (!OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())) {
                 return;
             }
+            final Collection<? extends GrantedAuthority> authorities =
+                    AuthorizationGrantType.CLIENT_CREDENTIALS.equals(
+                                    context.getAuthorizationGrantType())
+                            ? context.getPrincipal().getAuthorities()
+                            : currentAuthorities(userService, context.getPrincipal().getName());
             // A mutable list: the persisted claims are deserialised with a restricted allowlist
             context.getClaims()
                     .claim(
                             "roles",
-                            context.getPrincipal().getAuthorities().stream()
+                            authorities.stream()
                                     .map(GrantedAuthority::getAuthority)
                                     .sorted()
                                     .collect(Collectors.toCollection(ArrayList::new)));
         };
+    }
+
+    private static Collection<? extends GrantedAuthority> currentAuthorities(
+            final UserService userService, final String username) {
+        final UserDetails account;
+        try {
+            account = userService.loadUserByUsername(username);
+        } catch (UsernameNotFoundException ex) {
+            throw new OAuth2AuthenticationException(
+                    new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT));
+        }
+        if (!account.isEnabled()
+                || !account.isAccountNonLocked()
+                || !account.isAccountNonExpired()) {
+            throw new OAuth2AuthenticationException(
+                    new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT));
+        }
+        return account.getAuthorities();
     }
 
     @Bean
