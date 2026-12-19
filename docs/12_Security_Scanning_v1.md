@@ -15,13 +15,28 @@ separate and unchanged.
 | `Gitleaks secret scan` | gitleaks CLI (container image pinned by digest) | The full Git history of the checked-out ref | Any finding that is not listed in `.gitleaksignore` | Code scanning, category `gitleaks` (secrets redacted) |
 | `Submit Gradle dependency graph` | `gradle/actions/dependency-submission` | Resolved Gradle dependencies | Submission fails | Dependency graph and Dependabot alerts (pushes to `dev` and manual runs only) |
 
+### What the image scan covers
+
+The scan builds `auth-api/Dockerfile`. Production does not use that file: it
+builds the auth runtime image from `infrastructure/docker/auth.Dockerfile` in
+the [`albedo-infrastructure`](https://github.com/pulbhaba/albedo-infrastructure)
+repository, which downloads the release JAR. Both use the
+`eclipse-temurin:17-jre-alpine` base image.
+
+- **Java library findings** apply to both images, because they contain the same
+  Spring Boot JAR.
+- **OS package findings** apply to the production image only while both
+  Dockerfiles stay aligned: the same base image and the same `apk upgrade` step
+  in the runtime stage. When you change the runtime stage of one file, make the
+  same change in the other.
+
 Why these tools:
 
 - The build has no Gradle lockfiles, so lockfile scanners (OSV-Scanner,
   `trivy fs`) cannot see the resolved dependencies. Scanning the built image
-  covers what actually ships, including transitive libraries in the JAR and
-  the runtime OS packages, in one pass. OWASP Dependency-Check was not used
-  because it is slow and needs an NVD API key.
+  covers the transitive libraries in the JAR and the runtime OS packages in
+  one pass. OWASP Dependency-Check was not used because it is slow and needs
+  an NVD API key.
 - Trivy and gitleaks run from their official container images pinned by
   digest instead of third-party wrapper actions, so a moved action tag cannot
   change what runs. Update the tag and digest together in the workflow `env`.
@@ -72,7 +87,9 @@ Every exception must say why it is safe or where the fix is tracked.
   when the scan was introduced; the upgrade is tracked in #59.
 - **OS packages**: the runtime stage of `auth-api/Dockerfile` runs
   `apk upgrade`, so Alpine fixes published after the base image was built are
-  applied. A remaining OS finding usually means the base image tag needs a
+  applied. Keep `infrastructure/docker/auth.Dockerfile` in step, or the
+  production image will not get these fixes (see "What the image scan
+  covers"). A remaining OS finding usually means the base image tag needs a
   newer release.
 - **Gitleaks**: if a finding is a test fixture, documentation example, or
   local development value, add its fingerprint (`<commit>:<file>:<rule>:<line>`,

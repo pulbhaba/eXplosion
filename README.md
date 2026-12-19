@@ -80,7 +80,11 @@ CRITICAL or HIGH vulnerabilities and on unreviewed secrets; findings appear in
 the repository's code scanning alerts. Reviewed exceptions live in
 `.trivyignore.yaml` and `.gitleaksignore`. See
 [`12_Security_Scanning_v1.md`](docs/12_Security_Scanning_v1.md) for the gate
-policy, local commands, and false-positive handling.
+policy, local commands, and false-positive handling. The scan builds
+`auth-api/Dockerfile`. The production image is built from
+`infrastructure/docker/auth.Dockerfile` in `albedo-infrastructure`, so its OS
+package results apply to production only while both runtime stages stay
+aligned.
 
 ## Run Locally
 
