@@ -148,8 +148,9 @@ the bootstrap admin before starting the web service, replace `exec -T` with `run
 `java -jar /app/app.jar` (the image entrypoint supplies it).
 
 An operator can then sign in as that admin and approve `ROLE_EDITOR` promotion requests through
-`/admin/promotions`. Users with `ROLE_EDITOR` or `ROLE_ADMIN` can publish novels through
-`POST /novels/{novelId}/publish` in the novels service. `local-user disable` prevents an account from signing
+`/admin/promotions`. The account created above is admin-only: `ROLE_ADMIN` covers administration and does not
+include writer or reader rights (see [Role model](#role-model)). Repeat `--role` to give one account several
+roles. `local-user disable` prevents an account from signing
 in, and `local-user enable` restores access.
 
 Public self-registration always creates an enabled `ROLE_USER` account. The registration endpoint ignores
@@ -238,10 +239,26 @@ Schema Initialization:
   `spring.jpa.hibernate.ddl-auto=update`, JPA-managed tables evolve automatically; the OAuth2 tables are initialized
   from these scripts.
 
+## Role model
+
+Roles are independent, non-overlapping permissions. No role implies another, so a person needs all three roles to
+hold all three sets of rights.
+
+- `ROLE_USER` — reader rights (enforced by the novels service); in auth, an ordinary account.
+- `ROLE_EDITOR` — writer rights (enforced by the novels service).
+- `ROLE_ADMIN` — administration only: user management and role-request approval. It does not include editor or
+  reader rights.
+
+Registration grants `ROLE_USER` only. An account becomes a writer when an admin approves its role request;
+approval adds `ROLE_EDITOR` and keeps the account's other roles. Only `ROLE_EDITOR` can be requested. Details are in
+`docs/04_Roles_and_Permissions_v1.md`.
+
 ## Security Overview
 
-- Basic Auth is enabled for `/user/**` and `/admin/**`; `/public/**` is accessible without authentication. See
-  `BasicAuthWebSecurityConfiguration`.
+- `/admin/**` requires `ROLE_ADMIN`; `/user/**` requires any authenticated account (bearer token or Basic Auth);
+  `/public/**` is accessible without authentication. See `BasicAuthWebSecurityConfiguration`.
+- `GET /user/{username}` returns an account record only to that account or to a `ROLE_ADMIN`; other callers get
+  `403`. Account records never include the password.
 - OAuth2 Authorization Server is configured in `AuthorizationServerConfiguration` with registered client details sourced
   from properties. On startup, it writes the client to the database if not present.
 - CORS is enabled with `*` for origins, headers, and methods by default. Harden this for production.
@@ -254,9 +271,18 @@ Public (no auth):
 - `GET /public/user/{username}/reset-password` — Initiate a password reset (sends notification)
 - `POST /public/user/register` — Register a new user with `UserDto`
 
-User (Basic Auth):
+User (any authenticated account):
 
-- `GET /user/{username}` — Fetch user details (`UserDto`)
+- `GET /user/{username}` — Fetch an account record (`UserDto`); the account itself or `ROLE_ADMIN` only
+- `POST /user/role-requests` — Request `ROLE_EDITOR`
+- `GET /user/role-requests/me` — List the caller's own role requests
+- `POST /user/logout` — Revoke the caller's tokens
+
+Admin (`ROLE_ADMIN` only):
+
+- `GET /admin/promotions` — List role requests, optionally filtered by `status`
+- `POST /admin/promotions/{id}/approve` — Add `ROLE_EDITOR` to the requesting account
+- `POST /admin/promotions/{id}/reject` — Reject the request; roles are unchanged
 
 Authorization Server (standard endpoints, base at `/oauth2` with issuer configured):
 

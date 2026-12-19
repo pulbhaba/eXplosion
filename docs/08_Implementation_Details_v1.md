@@ -71,12 +71,15 @@ No authentication required.
 - **Description:** Completes the password reset process using the encrypted request key.
 
 ### User Endpoints (`/user/**`)
-Requires HTTP Basic Authentication.
+Requires an authenticated account (bearer token or HTTP Basic Authentication).
 
 #### 1. Get User Profile
 - **URL:** `GET /user/{username}`
-- **Response:** `UserDto` (JSON)
-- **Description:** Retrieves the profile details of the specified user.
+- **Response:** `UserDto` (JSON, without the password)
+- **Description:** Retrieves the account record. Allowed for the account itself or a `ROLE_ADMIN`; other callers
+  receive `403`.
+
+Role-request and admin endpoints are described in `04_Roles_and_Permissions_v1.md`.
 
 ### OAuth2 Endpoints
 See `05_JWT_Token_Generation_v1.md` for details.
@@ -91,8 +94,7 @@ Albedo Auth uses a centralized error handling mechanism via `GlobalExceptionHand
   "message": "Error message description",
   "statusCode": 401,
   "data": {
-    "error": "Detailed error message",
-    "stackTrace": "..."
+    "error": "Detailed error message"
   }
 }
 ```

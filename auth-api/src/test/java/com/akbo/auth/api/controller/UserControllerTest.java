@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -23,7 +24,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.core.Authentication;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -49,22 +51,53 @@ class UserControllerTest {
     }
 
     @Test
-    void getUser_returnsUserDto() throws Exception {
+    void getUser_returnsOwnRecord() throws Exception {
         UserDto dto = new UserDto();
         dto.setId(7L);
         dto.setUsername("dora");
+        dto.setPassword("{bcrypt}hash");
         when(userService.getUser(eq("dora"))).thenReturn(dto);
 
-        mockMvc.perform(get("/user/{username}", "dora").accept(MediaType.APPLICATION_JSON))
+        mockMvc.perform(
+                        get("/user/{username}", "dora")
+                                .principal(account("dora", "ROLE_USER"))
+                                .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.id").value(7))
+                .andExpect(jsonPath("$.username").value("dora"))
+                .andExpect(jsonPath("$.password").doesNotExist());
+    }
+
+    @Test
+    void getUser_returnsAnyRecordToAdmin() throws Exception {
+        UserDto dto = new UserDto();
+        dto.setUsername("dora");
+        when(userService.getUser(eq("dora"))).thenReturn(dto);
+
+        mockMvc.perform(
+                        get("/user/{username}", "dora")
+                                .principal(account("root", "ROLE_ADMIN"))
+                                .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.username").value("dora"));
     }
 
     @Test
+    void getUser_forbidsAnotherAccountsRecordWithoutAdminRole() throws Exception {
+        mockMvc.perform(
+                        get("/user/{username}", "admin")
+                                .principal(account("dora", "ROLE_USER", "ROLE_EDITOR"))
+                                .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.data.stackTrace").doesNotExist());
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
     void requestRoleUpdate_usesAuthenticatedSubject() {
-        Jwt jwt = jwt("dora");
+        Authentication dora = account("dora", "ROLE_USER");
         RoleUpdateRequestCreateDto createDto = new RoleUpdateRequestCreateDto();
         createDto.setRequestedRole(Role.ROLE_EDITOR);
         RoleUpdateRequestDto responseDto = new RoleUpdateRequestDto();
@@ -73,7 +106,7 @@ class UserControllerTest {
         when(roleUpdateRequestService.createRequest("dora", createDto)).thenReturn(responseDto);
 
         ResponseEntity<RoleUpdateRequestDto> response =
-                controller.requestRoleUpdate(jwt, createDto);
+                controller.requestRoleUpdate(dora, createDto);
 
         assertNotNull(response.getBody());
         assertEquals("dora", response.getBody().getUsername());
@@ -82,17 +115,17 @@ class UserControllerTest {
 
     @Test
     void listMyRoleUpdateRequests_usesAuthenticatedSubject() {
-        Jwt jwt = jwt("dora");
+        Authentication dora = account("dora", "ROLE_USER");
         RoleUpdateRequestDto responseDto = new RoleUpdateRequestDto();
         when(roleUpdateRequestService.listRequestsForUser("dora")).thenReturn(List.of(responseDto));
 
         ResponseEntity<List<RoleUpdateRequestDto>> response =
-                controller.listMyRoleUpdateRequests(jwt);
+                controller.listMyRoleUpdateRequests(dora);
 
         assertEquals(List.of(responseDto), response.getBody());
     }
 
-    private Jwt jwt(final String subject) {
-        return Jwt.withTokenValue("token").header("alg", "none").subject(subject).build();
+    private Authentication account(final String username, final String... roles) {
+        return new TestingAuthenticationToken(username, "n/a", roles);
     }
 }

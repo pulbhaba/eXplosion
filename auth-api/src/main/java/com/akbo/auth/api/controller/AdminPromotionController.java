@@ -7,8 +7,7 @@ import com.akbo.auth.dto.RoleUpdateRequestResolutionDto;
 import com.akbo.auth.dto.RoleUpdateRequestStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -36,21 +35,21 @@ public class AdminPromotionController {
     @PostMapping("{requestId}/approve")
     public ResponseEntity<RoleUpdateRequestDto> approvePromotionRequest(
             @PathVariable("requestId") final Long requestId,
-            @AuthenticationPrincipal final Jwt jwt,
+            final Authentication authentication,
             @RequestBody(required = false) final RoleUpdateRequestResolutionDto resolution) {
         return ok(
                 roleUpdateRequestService.approveRequest(
-                        requestId, jwt.getSubject(), normalizeResolution(resolution)));
+                        requestId, authentication.getName(), normalizeResolution(resolution)));
     }
 
     @PostMapping("{requestId}/reject")
     public ResponseEntity<RoleUpdateRequestDto> rejectPromotionRequest(
             @PathVariable("requestId") final Long requestId,
-            @AuthenticationPrincipal final Jwt jwt,
+            final Authentication authentication,
             @RequestBody(required = false) final RoleUpdateRequestResolutionDto resolution) {
         return ok(
                 roleUpdateRequestService.rejectRequest(
-                        requestId, jwt.getSubject(), normalizeResolution(resolution)));
+                        requestId, authentication.getName(), normalizeResolution(resolution)));
     }
 
     private RoleUpdateRequestResolutionDto normalizeResolution(

@@ -17,6 +17,8 @@ import com.akbo.auth.exception.BadRequestException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -89,12 +91,38 @@ class RoleUpdateRequestServiceImplTest {
         verify(roleUpdateRequestRepository, never()).save(any());
     }
 
-    @Test
-    void createRequest_rejectsUnsupportedRole() {
-        RoleUpdateRequestCreateDto createDto = createDto(Role.ROLE_ADMIN, "admin please");
+    @ParameterizedTest
+    @EnumSource(
+            value = Role.class,
+            names = {"ROLE_EDITOR"},
+            mode = EnumSource.Mode.EXCLUDE)
+    void createRequest_rejectsEveryRoleExceptEditor(final Role role) {
+        RoleUpdateRequestCreateDto createDto = createDto(role, "please");
 
         assertThrows(BadRequestException.class, () -> service.createRequest("alice", createDto));
-        verifyNoInteractions(userRepository);
+        verifyNoInteractions(userRepository, roleUpdateRequestRepository);
+    }
+
+    @Test
+    void createRequest_rejectsMissingRole() {
+        assertThrows(
+                BadRequestException.class,
+                () -> service.createRequest("alice", createDto(null, "please")));
+        verifyNoInteractions(userRepository, roleUpdateRequestRepository);
+    }
+
+    @Test
+    void createRequest_doesNotTreatAdminAsEditor() {
+        user.setAuthorities(new HashSet<>(Set.of(new UserRole(Role.ROLE_ADMIN))));
+        when(userRepository.findByUsername("alice")).thenReturn(Optional.of(user));
+        when(roleUpdateRequestRepository.save(any(RoleUpdateRequest.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        RoleUpdateRequestDto result =
+                service.createRequest("alice", createDto(Role.ROLE_EDITOR, "I also write."));
+
+        assertEquals(RoleUpdateRequestStatus.PENDING, result.getStatus());
+        assertEquals(Set.of(new UserRole(Role.ROLE_ADMIN)), user.getAuthorities());
     }
 
     @Test
@@ -123,7 +151,64 @@ class RoleUpdateRequestServiceImplTest {
         assertEquals("admin", result.getResolvedBy());
         assertEquals(LocalDateTime.of(2026, 7, 27, 1, 2, 3), result.getResolvedAt());
         assertEquals("approved", result.getResolutionReason());
-        assertTrue(user.getAuthorities().contains(new UserRole(Role.ROLE_EDITOR)));
+        assertEquals(
+                Set.of(new UserRole(Role.ROLE_USER), new UserRole(Role.ROLE_EDITOR)),
+                user.getAuthorities());
+    }
+
+    @Test
+    void approveRequest_keepsEveryRoleTheAccountAlreadyHolds() {
+        user.getAuthorities().add(new UserRole(Role.ROLE_ADMIN));
+        when(roleUpdateRequestRepository.findById(44L)).thenReturn(Optional.of(pendingRequest()));
+        when(roleUpdateRequestRepository.save(any(RoleUpdateRequest.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.approveRequest(44L, "admin", new RoleUpdateRequestResolutionDto());
+
+        assertEquals(
+                Set.of(
+                        new UserRole(Role.ROLE_USER),
+                        new UserRole(Role.ROLE_ADMIN),
+                        new UserRole(Role.ROLE_EDITOR)),
+                user.getAuthorities());
+    }
+
+    @Test
+    void approveRequest_isIdempotentForAnApprovedRequest() {
+        RoleUpdateRequest request = pendingRequest();
+        request.setStatus(RoleUpdateRequestStatus.APPROVED);
+        request.setResolvedBy("first-admin");
+        request.setResolutionReason("approved");
+        user.getAuthorities().add(new UserRole(Role.ROLE_EDITOR));
+        when(roleUpdateRequestRepository.findById(44L)).thenReturn(Optional.of(request));
+
+        RoleUpdateRequestDto result =
+                service.approveRequest(44L, "second-admin", new RoleUpdateRequestResolutionDto());
+
+        assertEquals(RoleUpdateRequestStatus.APPROVED, result.getStatus());
+        assertEquals("first-admin", result.getResolvedBy());
+        assertEquals("approved", result.getResolutionReason());
+        assertEquals(
+                Set.of(new UserRole(Role.ROLE_USER), new UserRole(Role.ROLE_EDITOR)),
+                user.getAuthorities());
+        verify(roleUpdateRequestRepository, never()).save(any());
+        verifyNoInteractions(userRepository);
+    }
+
+    @Test
+    void approveRequest_refusesStoredRequestForAnotherRole() {
+        RoleUpdateRequest request = pendingRequest();
+        request.setRequestedRole(Role.ROLE_ADMIN);
+        when(roleUpdateRequestRepository.findById(44L)).thenReturn(Optional.of(request));
+
+        assertThrows(
+                BadRequestException.class,
+                () -> service.approveRequest(44L, "admin", new RoleUpdateRequestResolutionDto()));
+
+        assertEquals(Set.of(new UserRole(Role.ROLE_USER)), user.getAuthorities());
+        assertEquals(RoleUpdateRequestStatus.PENDING, request.getStatus());
+        verify(roleUpdateRequestRepository, never()).save(any());
+        verifyNoInteractions(userRepository);
     }
 
     @Test
@@ -139,19 +224,36 @@ class RoleUpdateRequestServiceImplTest {
 
         assertEquals(RoleUpdateRequestStatus.REJECTED, result.getStatus());
         assertEquals("not enough evidence", result.getResolutionReason());
-        assertFalse(user.getAuthorities().contains(new UserRole(Role.ROLE_EDITOR)));
+        assertEquals(Set.of(new UserRole(Role.ROLE_USER)), user.getAuthorities());
         verify(userRepository, never()).save(any());
     }
 
     @Test
-    void approveRequest_rejectsAlreadyResolvedRequest() {
+    void approveRequest_refusesRejectedRequest() {
         RoleUpdateRequest request = pendingRequest();
-        request.setStatus(RoleUpdateRequestStatus.APPROVED);
+        request.setStatus(RoleUpdateRequestStatus.REJECTED);
         when(roleUpdateRequestRepository.findById(44L)).thenReturn(Optional.of(request));
 
         assertThrows(
                 BadRequestException.class,
                 () -> service.approveRequest(44L, "admin", new RoleUpdateRequestResolutionDto()));
+
+        assertEquals(Set.of(new UserRole(Role.ROLE_USER)), user.getAuthorities());
+    }
+
+    @Test
+    void rejectRequest_refusesApprovedRequest() {
+        RoleUpdateRequest request = pendingRequest();
+        request.setStatus(RoleUpdateRequestStatus.APPROVED);
+        user.getAuthorities().add(new UserRole(Role.ROLE_EDITOR));
+        when(roleUpdateRequestRepository.findById(44L)).thenReturn(Optional.of(request));
+
+        assertThrows(
+                BadRequestException.class,
+                () -> service.rejectRequest(44L, "admin", new RoleUpdateRequestResolutionDto()));
+
+        assertEquals(RoleUpdateRequestStatus.APPROVED, request.getStatus());
+        assertTrue(user.getAuthorities().contains(new UserRole(Role.ROLE_EDITOR)));
     }
 
     private RoleUpdateRequestCreateDto createDto(final Role requestedRole, final String evidence) {
