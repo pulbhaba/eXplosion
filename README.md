@@ -80,17 +80,58 @@ From the project root, run the API app:
 
 The application starts by default on `http://localhost:8080`.
 
-For the shared MySQL and auth-api Docker Compose stack, use the
+This needs a local MySQL server with the `auth` database (see Prerequisites).
+
+### Run with Docker Compose
+
+The local Docker Compose stack lives in the
 [`albedo-infrastructure`](https://github.com/pulbhaba/albedo-infrastructure)
-repository. From the workspace root, start it with:
+repository, so this repository has no Compose file of its own. The stack runs
+MySQL, auth-api, novels-api, and the frontend. It builds auth-api from
+`auth-api/Dockerfile` in the sibling `backend/auth` checkout, so keep the
+workspace layout with `infrastructure/` and `backend/auth/` side by side.
+
+From the workspace root:
 
 ```
 cd infrastructure
-docker compose up -d
+cp .env.example .env
+docker compose up --build -d
 ```
 
-The infrastructure compose file builds auth-api from the sibling
-`backend/auth` checkout.
+- Environment variables: `.env.example` lists every setting with development
+  defaults, and the infrastructure README describes each one under
+  "Local development configuration". For auth-api these are
+  `SPRING_PROFILES_ACTIVE` (default `dev`), `SPRING_DATASOURCE_URL`,
+  `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `AUTH_HOST_PORT`,
+  `AUTH_ISSUER` (passed to auth as `APP_AUTH_ISSUER`), the `APP_AUTH_CLIENT_*`
+  web client settings, and the `APP_AUTH_MOBILE_*` PKCE client settings. They
+  map to the properties in [Configuration](#configuration).
+- Database initialization: the MySQL container creates the `auth` database on
+  its first start and keeps it in the `mysql-data` volume. auth-api waits for
+  the MySQL health check, then creates its tables on startup
+  (`spring.jpa.hibernate.ddl-auto=update` plus the OAuth2 schema scripts), and
+  inserts the roles and the OAuth2 clients when they are missing. No manual SQL
+  is needed.
+- Signing key: with the `dev` profile, auth-api generates a JWT signing key on
+  the first start at `/app/data/jwt-signing-key.pem` and keeps it in the
+  `auth-data` volume, so tokens stay valid when the container is recreated.
+  `docker compose down --volumes` deletes the database and the key.
+- To rebuild auth-api after changing code here, run
+  `docker compose up --build -d auth-api` from `infrastructure/`.
+
+Smoke check, with the default `AUTH_HOST_PORT=8080`:
+
+```
+docker compose ps
+curl -s http://localhost:8080/oauth2/jwks
+curl -s -u albedo-client:albedo-secret -d 'grant_type=client_credentials' -d 'scope=read' \
+  http://localhost:8080/oauth2/token
+```
+
+`docker compose ps` shows `albedo-mysql` as healthy and `auth-api` as running.
+The JWKS endpoint returns one RSA key, and the token request returns an
+`access_token`. Create an admin account with `local-user` as described below.
 
 On startup, roles from `auth-client`'s `Role` enum are inserted via a `CommandLineRunner` (`AuthApplication`).
 
