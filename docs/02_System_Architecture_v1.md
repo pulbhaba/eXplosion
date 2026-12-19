@@ -32,7 +32,7 @@ flowchart LR
     proxy -->|"/oauth2, /public, /user, /admin"| chains
     proxy -->|"novels paths, Bearer token"| novels
     mobile -->|"authorize + token"| chains
-    mobile -->|"Bearer token"| novels
+    mobile -.->|"Bearer token (rejected today: audience)"| novels
     svc -->|"token"| chains
     chains --> controllers --> services
     chains --> keys
@@ -62,7 +62,9 @@ flowchart TD
 
 Three Spring Security filter chains split the HTTP surface. The first chain whose matcher fits a request handles
 it. `PublicEndpointRateLimitFilter` runs as a servlet filter in front of them and limits `POST /public/user/register`,
-`POST /login`, and `GET /public/user/{username}/reset-password` per client.
+`POST /login`, and `GET /public/user/{username}/reset-password` per remote IP address
+(`request.getRemoteAddr()`). Known gap: behind the frontend `/api` proxy or another reverse proxy that address is
+the proxy's, so all callers share one window per endpoint.
 
 ```mermaid
 flowchart TD
@@ -81,13 +83,18 @@ JWK set, applies the default validators, and rejects a token whose `jti` is in `
 ### Token issuance flows
 
 Access tokens are RS256 JWTs signed with the current key. User tokens carry `sub` (username), `roles`, and `name`;
-client-credentials tokens carry the client's own authorities in `roles` and no `name`. The registered clients are
+client-credentials tokens carry an empty `roles` list (`[]`) and no `name`. The registered clients are
 created on first start from `app.auth.*` settings:
 
 | Client | Type | Grants | Refresh tokens |
 |--------|------|--------|----------------|
-| `albedo-client` (`app.auth.client-id`) | Confidential, `client_secret_basic` or `client_secret_post` | `password`, `refresh_token`, `authorization_code`, `client_credentials` | Reused |
+| `albedo-client` (`app.auth.client-id`) | Registered as confidential (`client_secret_basic` or `client_secret_post`), but see below | `password`, `refresh_token`, `authorization_code`, `client_credentials` | Reused |
 | `albedo-mobile` (`app.auth.mobile.client-id`) | Public (no secret), PKCE required | `authorization_code`, `refresh_token` | Rotated on every use |
+
+The `albedo-client` secret is not confidential in practice: the web frontend runs the password grant from the
+browser, so the secret ships in the browser bundle. Anyone can authenticate as `albedo-client`, including with the
+`client_credentials` grant. Do not treat this secret, or a token issued to this client, as proof that a call comes
+from a trusted backend.
 
 **Password grant (web frontend).** The frontend posts its client credentials and the user's credentials to
 `/api/oauth2/token`; the proxy forwards the call to `/oauth2/token`.
@@ -127,16 +134,20 @@ sequenceDiagram
     M->>L: POST /login (username, password)
     L->>DB: Check credentials, register login session
     L-->>M: Redirect back to /oauth2/authorize
-    AS->>DB: Save authorization with code
+    M->>AS: GET /oauth2/authorize (again, with the login session cookie)
+    Note over AS: ExpiredLoginSessionFilter: a session expired by a<br/>password change is logged out and sent back to /login
+    AS->>DB: Save authorization with code and code_challenge
     AS-->>M: Redirect to org.akbo.albedo.novels:/oauth2redirect?code=...
     M->>AS: POST /oauth2/token<br/>grant_type=authorization_code, code, code_verifier, client_id
-    AS->>DB: Reload account: refuse if missing, disabled, or locked
+    AS->>AS: Check code_verifier against the stored code_challenge,<br/>refuse with invalid_grant on mismatch
+    AS->>DB: Reload account: refuse if missing, disabled, locked, or expired
     AS->>AS: Token customizer adds roles and name<br/>sign RS256
     AS->>DB: Update authorization with tokens
     AS-->>M: access_token + refresh_token
 ```
 
-**Refresh and client credentials.**
+**Refresh and client credentials.** The refresh check applies to every refresh token, including those from the
+password grant, so a disabled or locked account stops receiving tokens at its next refresh.
 
 ```mermaid
 sequenceDiagram
@@ -150,23 +161,27 @@ sequenceDiagram
     C->>AS: POST /oauth2/token<br/>grant_type=refresh_token, refresh_token
     AS->>DB: Find authorization by refresh token
     AS->>DB: Reload account: current roles and display name
-    AS->>AS: New access token with fresh roles and name
+    alt Account deleted, disabled, locked, or account or credentials expired
+        AS-->>C: 400 invalid_grant (no new tokens)
+    else Account usable
+        AS->>AS: New access token with fresh roles and name
     Note over AS: Mobile: a new refresh token replaces the old one
     AS->>DB: Update authorization
-    AS-->>C: access_token (+ refresh_token)
+        AS-->>C: access_token (+ refresh_token)
+    end
     end
 
     rect rgba(128, 128, 128, 0.1)
-    Note over C,DB: Client credentials (confidential client only)
+    Note over C,DB: Client credentials (albedo-client only)
     C->>AS: POST /oauth2/token<br/>grant_type=client_credentials, client secret
     AS->>DB: Load registered client, check secret
-    AS->>AS: JWT with sub=client_id, client's authorities in roles, no name
+    AS->>AS: JWT with sub=client_id, roles=[], no name
     AS-->>C: access_token
     end
 ```
 
 A client-credentials token is not a user account: `apiFilterChain` refuses it on `/user/**` because its subject is a
-registered client, and `/admin/**` accepts it only if the client's own authorities include `ROLE_ADMIN`.
+registered client, and `/admin/**` never accepts it because its `roles` claim is always empty.
 
 ### Where `roles` and `name` come from
 
@@ -234,9 +249,9 @@ flowchart LR
 | `password_change_request` | Pending password-reset requests | Created by `/public/user/{username}/reset-password` |
 | `role_update_requests` | `ROLE_EDITOR` requests and their review status | Reviewed under `/admin/promotions` |
 | `revoked_jwt_tokens` | `jti` and expiry of access tokens revoked by `POST /user/logout` | Expired rows are pruned on the next logout |
-| `oauth2_authorization` | Issued codes, access and refresh tokens per authorization | Logout removes the refresh token's authorization; a password change deletes all of the account's authorizations |
+| `oauth2_authorization` | Issued codes, access and refresh tokens per authorization | Logout removes the refresh token's authorization; `PUT /user/me/password` deletes all of the account's authorizations. Known gap: a reset through `POST /public/change-password/` deletes none |
 | `oauth2_registered_client` | `albedo-client` and `albedo-mobile` | Saved on first start if missing |
-| Session registry | Login sessions by account | A password change expires them, so a stale session cannot authorise a new code |
+| Session registry | Login sessions by account | `PUT /user/me/password` expires them, so a stale session cannot authorise a new code. Known gap: a reset through `POST /public/change-password/` expires none |
 
 ### How other Albedo services use auth
 
@@ -245,11 +260,15 @@ flowchart LR
   frontend signs in with the password grant, refreshes with the refresh-token grant, and logs out through
   `POST /user/logout` and `/oauth2/revoke`.
 - **Mobile apps:** sign in through the hosted login page with the authorization-code flow and PKCE as the public
-  `albedo-mobile` client.
+  `albedo-mobile` client. Their tokens carry `aud=albedo-mobile` (the framework sets `aud` to the requesting
+  client's id).
 - **Novels service:** a resource server. It fetches the signing keys from `AUTH_JWKS_URL` (auth's `/oauth2/jwks`),
   verifies the token signature (RS256), issuer (`AUTH_ISSUER`), and audience (`AUTH_AUDIENCE`), requires `exp`,
   `iss`, `aud`, `sub`, and `roles`, and authorises reader and writer actions from `ROLE_USER` and `ROLE_EDITOR`.
   Novels does not check auth's revocation list, so a revoked access token stays usable there until it expires.
+  Known limitation: novels accepts a single audience, and the infrastructure configuration sets `AUTH_AUDIENCE` to
+  `albedo-client`, so novels currently rejects mobile tokens (`aud=albedo-mobile`). Tracked in
+  pulbhaba/albedo-infrastructure#6.
 
 ## Technology Stack
 
