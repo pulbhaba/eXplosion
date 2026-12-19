@@ -14,3 +14,7 @@ auth-api/src/main/resources/data.sql
 .classpath
 
 .idea/
+
+# Locally generated JWT signing keys
+data/
+auth-api/data/
