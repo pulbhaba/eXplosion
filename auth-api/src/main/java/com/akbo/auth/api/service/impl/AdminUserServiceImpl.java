@@ -72,6 +72,9 @@ public class AdminUserServiceImpl implements AdminUserService {
         if (size < 1 || size > MAX_PAGE_SIZE) {
             throw new BadRequestException("size must be between 1 and " + MAX_PAGE_SIZE + ".");
         }
+        if ((long) page * size > Integer.MAX_VALUE) {
+            throw new BadRequestException("page is out of range.");
+        }
         final Role roleFilter = isBlank(role) ? null : parseAssignableRole(role);
         final String search = isBlank(query) ? null : query.trim();
 

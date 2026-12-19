@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.emptyOrNullString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.lessThan;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
@@ -25,6 +26,9 @@ import com.akbo.auth.dto.Role;
 import com.akbo.auth.dto.UserDto;
 import com.akbo.auth.exception.ConflictException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -72,6 +76,7 @@ class AdminUserManagementIntegrationTest {
     @Autowired ObjectMapper objectMapper;
     @Autowired JwtDecoder jwtDecoder;
     @Autowired UserRepository userRepository;
+    @Autowired EntityManagerFactory entityManagerFactory;
     @Autowired RoleUpdateRequestRepository roleUpdateRequestRepository;
 
     @BeforeEach
@@ -167,8 +172,31 @@ class AdminUserManagementIntegrationTest {
         createAccount("usermgmt_under", Role.ROLE_USER);
         String token = adminToken();
 
-        expectUsernames(token, "query=mgmt_", "usermgmt_under");
-        expectUsernames(token, "query=%25");
+        // Passed as parameters so the characters reach the controller exactly as written
+        expectQueryMatches(token, "mgmt_", "usermgmt_under");
+        expectQueryMatches(token, "_", "usermgmt_under");
+        expectQueryMatches(token, "%");
+        expectQueryMatches(token, "usermgmt%under");
+        expectQueryMatches(token, "!");
+    }
+
+    @Test
+    void list_loadsRolesWithoutOneQueryPerAccount() throws Exception {
+        for (int index = 0; index < 30; index++) {
+            createAccount("usermgmt-bulk-" + index, Role.ROLE_USER, Role.ROLE_EDITOR);
+        }
+        String token = adminToken();
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        try {
+            long smallPage = statementsFor(statistics, token, 3);
+            long largePage = statementsFor(statistics, token, 33);
+
+            // Eleven times the accounts must not cost a statement per account
+            assertThat(largePage - smallPage, lessThan(5L));
+        } finally {
+            statistics.setStatisticsEnabled(false);
+        }
     }
 
     @Test
@@ -213,6 +241,8 @@ class AdminUserManagementIntegrationTest {
                 "page=-1",
                 "size=0",
                 "size=101",
+                "page=21474837&size=100",
+                "page=2147483647&size=2",
                 "page=abc",
                 "enabled=maybe",
                 "role=ROLE_POWER_USER",
@@ -407,7 +437,17 @@ class AdminUserManagementIntegrationTest {
     void setEnabled_requiresABooleanBody() throws Exception {
         String token = adminToken();
 
-        for (String body : List.of("{}", "{\"enabled\":null}", "{\"enabled\":\"sometimes\"}")) {
+        for (String body :
+                List.of(
+                        "{}",
+                        "{\"enabled\":null}",
+                        "{\"enabled\":\"sometimes\"}",
+                        "{\"enabled\":\"false\"}",
+                        "{\"enabled\":\"true\"}",
+                        "{\"enabled\":0}",
+                        "{\"enabled\":1}",
+                        "[false]",
+                        "false")) {
             mockMvc.perform(
                             put("/admin/users/{username}/enabled", READER)
                                     .header("Authorization", bearer(token))
@@ -568,6 +608,30 @@ class AdminUserManagementIntegrationTest {
     private void expectUnchanged() {
         assertThat(storedRoles(READER), contains(Role.ROLE_USER));
         assertThat(userRepository.findByUsername(EDITOR).orElseThrow().isEnabled(), equalTo(true));
+    }
+
+    private long statementsFor(final Statistics statistics, final String token, final int size)
+            throws Exception {
+        statistics.clear();
+        mockMvc.perform(
+                        get("/admin/users")
+                                .param("size", String.valueOf(size))
+                                .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(size)))
+                .andExpect(jsonPath("$.items[0].roles", not(hasSize(0))));
+        return statistics.getPrepareStatementCount();
+    }
+
+    private void expectQueryMatches(
+            final String token, final String query, final String... usernames) throws Exception {
+        mockMvc.perform(
+                        get("/admin/users")
+                                .param("query", query)
+                                .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total", equalTo(usernames.length)))
+                .andExpect(jsonPath("$.items[*].username", equalTo(List.of(usernames))));
     }
 
     private void expectUsernames(

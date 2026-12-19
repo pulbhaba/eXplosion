@@ -2,9 +2,10 @@ package com.akbo.auth.api.controller;
 
 import static org.springframework.http.ResponseEntity.ok;
 import com.akbo.auth.api.service.AdminUserService;
-import com.akbo.auth.dto.AccountEnabledDto;
 import com.akbo.auth.dto.AdminUserDto;
 import com.akbo.auth.dto.AdminUserPageDto;
+import com.akbo.auth.exception.BadRequestException;
+import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -59,10 +60,23 @@ public class AdminUserController {
     @PutMapping("{username}/enabled")
     public ResponseEntity<AdminUserDto> setEnabled(
             @PathVariable("username") final String username,
-            @RequestBody final AccountEnabledDto request,
+            @RequestBody final JsonNode request,
             final Authentication authentication) {
         return ok(
                 adminUserService.setEnabled(
-                        authentication.getName(), username, request.getEnabled()));
+                        authentication.getName(), username, requireEnabledFlag(request)));
+    }
+
+    /**
+     * Reads {@code enabled} from the body, accepting a JSON boolean only. The body is read as a
+     * tree because binding it to a {@code Boolean} would coerce strings and numbers, so {@code
+     * "false"} or {@code 0} would disable an account.
+     */
+    private static boolean requireEnabledFlag(final JsonNode request) {
+        final JsonNode enabled = request.isObject() ? request.get("enabled") : null;
+        if (enabled == null || !enabled.isBoolean()) {
+            throw new BadRequestException("enabled is required and must be true or false.");
+        }
+        return enabled.booleanValue();
     }
 }

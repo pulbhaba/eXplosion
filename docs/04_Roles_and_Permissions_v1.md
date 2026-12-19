@@ -168,8 +168,9 @@ Filters combine with AND. Response:
 }
 ```
 
-`items` holds `AdminUserDto` records and `total` counts every match across all pages. `400 Bad Request` for a
-negative `page`, a `size` outside `1`–`100`, an unsupported `role`, or a value that is not of the parameter's type.
+`items` holds `AdminUserDto` records and `total` counts every match across all pages. `400 Bad Request` for a negative
+`page`, a `page` so large that `page × size` exceeds 2,147,483,647, a `size` outside `1`–`100`, an unsupported `role`,
+or a value that is not of the parameter's type.
 
 ### GET `/admin/users/{username}`
 
@@ -194,9 +195,9 @@ the reserved `ROLE_POWER_USER`, is `400 Bad Request`. An unknown username is `40
 ### PUT `/admin/users/{username}/enabled`
 
 Request body `{"enabled": true}` or `{"enabled": false}`. Enables or disables the account and returns the updated
-`AdminUserDto`. Repeating the current state changes nothing and returns `200 OK`. `400 Bad Request` when `enabled`
-is missing or not a boolean; `404 Not Found` for an unknown username. Enabling an account does not clear a
-failed-login lockout.
+`AdminUserDto`. Repeating the current state changes nothing and returns `200 OK`. `400 Bad Request` when `enabled` is
+missing or is not a JSON boolean (strings and numbers such as `"false"` or `0` are refused); `404 Not Found` for an
+unknown username. Enabling an account does not clear a failed-login lockout.
 
 ### Last administrator
 
