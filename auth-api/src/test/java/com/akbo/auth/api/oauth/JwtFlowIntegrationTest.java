@@ -81,6 +81,33 @@ class JwtFlowIntegrationTest {
     }
 
     @Test
+    void publicRegistration_alwaysAssignsEnabledUserRole() throws Exception {
+        mockMvc.perform(
+                        post("/public/user/register")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                        {
+                                          "id": 12345,
+                                          "username": "publicuser",
+                                          "password": "AdminPassword1!",
+                                          "emailAddress": "public@example.com",
+                                          "enabled": false,
+                                          "roles": ["ROLE_ADMIN", "ROLE_EDITOR"]
+                                        }
+                                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username", equalTo("publicuser")))
+                .andExpect(jsonPath("$.enabled", equalTo(true)))
+                .andExpect(jsonPath("$.roles[0]", equalTo("ROLE_USER")));
+
+        String accessToken = issueAccessToken("publicuser");
+        assertThat(
+                jwtDecoder.decode(accessToken).getClaimAsStringList("roles"),
+                contains("ROLE_USER"));
+    }
+
+    @Test
     void logout_revokesAccessTokenAndRefreshToken() throws Exception {
         MvcResult tokenResult =
                 mockMvc.perform(
