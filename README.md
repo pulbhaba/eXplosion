@@ -490,7 +490,7 @@ The jar will be in `auth-api/build/java/libs/` (custom `buildDir` is set to `bui
 See the `docs/` directory for detailed guides:
 
 - `01_Introduction_v1.md`
-- `02_System_Architecture_v1.md`
+- [`02_System_Architecture_v1.md`](docs/02_System_Architecture_v1.md): architecture diagrams (components, filter chains, token flows, data stores)
 - `03_User_Registration_v1.md`
 - `04_Roles_and_Permissions_v1.md`
 - `05_JWT_Token_Generation_v1.md`
