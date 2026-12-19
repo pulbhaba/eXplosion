@@ -1,5 +1,7 @@
 package com.akbo.auth.api;
 
+import com.akbo.auth.api.cli.AuthCliLauncher;
+import com.akbo.auth.api.cli.LocalUserCommandParser;
 import com.akbo.auth.dao.entity.UserRole;
 import com.akbo.auth.dao.repository.UserRoleRepository;
 import com.akbo.auth.dto.Role;
@@ -20,6 +22,13 @@ import java.util.Arrays;
 public class AuthApplication {
 
     public static void main(String[] args) {
+        if (LocalUserCommandParser.isInvocation(args)) {
+            final int exitCode = AuthCliLauncher.run(args);
+            if (exitCode != 0) {
+                System.exit(exitCode);
+            }
+            return;
+        }
         SpringApplication.run(AuthApplication.class, args);
     }
 

@@ -68,8 +68,11 @@ Creates a new user using the supplied profile data.
 - **Controller method:** `PublicController#registerUser`
 - **Request body:** `UserDto` (plain-text `password` is required; it is encoded by `UserServiceImpl` before
   persistence).
-- **Success response:** `200 OK` with the stored `UserDto`. Existing users (matched by `id` or `username`) are returned
-  unchanged.
+- **Role and account state:** Client-supplied `id`, `roles`, and `enabled` values are ignored. Public
+  registration always creates an enabled `ROLE_USER` account; elevated roles are granted through admin
+  approval or local operator provisioning.
+- **Success response:** `200 OK` with the stored `UserDto`. If the username already exists, the existing user is
+  returned unchanged; public callers cannot target an account by `id`.
 - **Failure behaviour:** Weak passwords are rejected with `400 Bad Request` before persistence.
 
 Example request:
@@ -146,10 +149,12 @@ Example request:
 
 ## Registration and Onboarding Flow
 
-1. **Admin or automated provisioning:** Trusted systems can call `UserService#createUser(UserDto)` directly (for example
-   via an admin UI or bootstrap script). The service enforces unique usernames and hashes passwords before persistence.
-2. **Self-service registration:** Public clients submit the same payload through `POST /public/user/register`, which
-   calls the same service layer and returns the persisted record.
+1. **Admin or operator provisioning:** The headless `local-user` command in the auth JAR creates local accounts,
+   including the bootstrap `ROLE_ADMIN`, and can enable or disable sign-in. Trusted systems can also call
+   `UserService#createUser(UserDto)` directly. The service enforces unique usernames and hashes passwords before
+   persistence.
+2. **Self-service registration:** Public clients submit profile data through `POST /public/user/register`. The
+   controller strips client-supplied IDs, roles, and enabled state and always creates an enabled `ROLE_USER` account.
 3. **Initial password setup or recovery:** Triggered by calling `GET /public/user/{username}/reset-password`. The logged
    `requestKey` is meant to be delivered to the user through email/SMS.
 4. **Password confirmation:** Users submit the encrypted key and their desired password to

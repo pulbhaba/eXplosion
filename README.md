@@ -94,6 +94,67 @@ The infrastructure compose file builds auth-api from the sibling
 
 On startup, roles from `auth-client`'s `Role` enum are inserted via a `CommandLineRunner` (`AuthApplication`).
 
+## Local user administration
+
+The auth executable JAR includes a headless `local-user` command for bootstrapping and local account
+administration. It uses the same database, password policy, and delegating password encoder as the web
+service and exits without starting the HTTP server.
+
+Build the executable JAR:
+
+```
+./gradlew :auth-api:bootJar
+```
+
+Create the first `ROLE_ADMIN` account without exposing the password in process arguments:
+
+```
+read -rsp "Password: " AUTH_PASSWORD; echo
+printf '%s\n' "$AUTH_PASSWORD" | java -jar auth-api/build/libs/auth-api.jar local-user add \
+  --username admin \
+  --role ROLE_ADMIN \
+  --password-stdin
+unset AUTH_PASSWORD
+```
+
+When run in an interactive terminal, omit `--password-stdin` to enter and confirm the password at a
+hidden prompt. Passwords are never accepted as command-line arguments and are never printed.
+
+`--role` is repeatable and accepts canonical or short names (`ROLE_ADMIN` or `admin`). It defaults to
+`ROLE_USER`. `local-user add` also accepts `--email`, `--first-name`, `--last-name`, and `--disabled`.
+
+Control whether an existing account may sign in:
+
+```
+java -jar auth-api/build/libs/auth-api.jar local-user disable --username alice
+java -jar auth-api/build/libs/auth-api.jar local-user enable --username alice
+```
+
+Use `local-user --help` for the full command reference. Exit status is `0` for success or help, `2` for
+invalid input or duplicate users, and `1` for database or runtime failures.
+
+The same command is available inside the local and production Compose containers. To bootstrap a user in a
+running local stack from the `infrastructure/` checkout:
+
+```
+read -rsp "Password: " AUTH_PASSWORD; echo
+printf '%s\n' "$AUTH_PASSWORD" | docker compose exec -T auth-api \
+  java -jar /app/app.jar local-user add --username admin --role ROLE_ADMIN --password-stdin
+unset AUTH_PASSWORD
+```
+
+For the production stack, use `docker compose -f docker-compose.prod.yml exec -T auth-api ...`. To create
+the bootstrap admin before starting the web service, replace `exec -T` with `run --rm -T` and omit
+`java -jar /app/app.jar` (the image entrypoint supplies it).
+
+An operator can then sign in as that admin and approve `ROLE_EDITOR` promotion requests through
+`/admin/promotions`. Users with `ROLE_EDITOR` or `ROLE_ADMIN` can publish novels through
+`POST /novels/{novelId}/publish` in the novels service. `local-user disable` prevents an account from signing
+in, and `local-user enable` restores access.
+
+Public self-registration always creates an enabled `ROLE_USER` account. The registration endpoint ignores
+client-supplied IDs, roles, and enabled state.
+
 ## Configuration
 
 Most configuration lives in `auth-api/src/main/resources/application.properties` (and `application-dev.yaml`). You can

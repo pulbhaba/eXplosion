@@ -11,6 +11,7 @@ import com.akbo.auth.api.service.PasswordService;
 import com.akbo.auth.api.service.UserService;
 import com.akbo.auth.aspect.GlobalExceptionHandler;
 import com.akbo.auth.dto.PasswordChangeDto;
+import com.akbo.auth.dto.Role;
 import com.akbo.auth.dto.UserDto;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,6 +24,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.util.Set;
 
 @ExtendWith(MockitoExtension.class)
 class PublicControllerTest {
@@ -96,5 +99,34 @@ class PublicControllerTest {
                 .andExpect(jsonPath("$.username").value("charlie"));
 
         verify(userService).createUser(any(UserDto.class));
+    }
+
+    @Test
+    void registerUser_ignoresCallerSuppliedIdRolesAndEnabledState() throws Exception {
+        UserDto req = new UserDto();
+        req.setId(7L);
+        req.setUsername("privileged-caller");
+        req.setPassword("ValidPassword1!");
+        req.setEmailAddress("caller@example.com");
+        req.setEnabled(false);
+        req.setRoles(Set.of(Role.ROLE_ADMIN, Role.ROLE_EDITOR));
+
+        when(userService.createUser(any(UserDto.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        mockMvc.perform(
+                        post("/public/user/register")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(true))
+                .andExpect(jsonPath("$.roles[0]").value("ROLE_USER"));
+
+        ArgumentCaptor<UserDto> captor = ArgumentCaptor.forClass(UserDto.class);
+        verify(userService).createUser(captor.capture());
+        UserDto registration = captor.getValue();
+        assertThat(registration.getId()).isNull();
+        assertThat(registration.getEnabled()).isTrue();
+        assertThat(registration.getRoles()).containsExactly(Role.ROLE_USER);
     }
 }

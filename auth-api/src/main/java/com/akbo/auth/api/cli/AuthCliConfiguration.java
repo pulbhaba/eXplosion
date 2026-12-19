@@ -1,0 +1,38 @@
+package com.akbo.auth.api.cli;
+
+import com.akbo.auth.dao.entity.User;
+import com.akbo.auth.dao.repository.UserRepository;
+import com.akbo.auth.dao.repository.UserRoleRepository;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnNotWebApplication;
+import org.springframework.boot.autoconfigure.domain.EntityScan;
+import org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration;
+import org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
+import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+/** Minimal no-web context used by the local user administration commands. */
+@Configuration(proxyBeanMethods = false)
+@ConditionalOnNotWebApplication
+@EnableAutoConfiguration(
+        exclude = {SecurityAutoConfiguration.class, UserDetailsServiceAutoConfiguration.class})
+@EntityScan(basePackageClasses = User.class)
+@EnableJpaRepositories(basePackageClasses = UserRepository.class)
+public class AuthCliConfiguration {
+
+    @Bean
+    public PasswordEncoder cliPasswordEncoder() {
+        return PasswordEncoderFactories.createDelegatingPasswordEncoder();
+    }
+
+    @Bean
+    public LocalUserCommandService localUserCommandService(
+            final UserRepository userRepository,
+            final UserRoleRepository userRoleRepository,
+            final PasswordEncoder passwordEncoder) {
+        return new LocalUserCommandService(userRepository, userRoleRepository, passwordEncoder);
+    }
+}
