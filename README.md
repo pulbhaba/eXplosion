@@ -437,14 +437,20 @@ Authorization Server (standard endpoints, base at `/oauth2` with issuer configur
 Besides the standard OAuth 2.0 parameters, `/oauth2/authorize` honours these OpenID Connect parameters for every
 client, whether or not the `openid` scope is requested:
 
-- `prompt=login` — Ends the browser's hosted login session (the session is invalidated) and shows `/login`, even when
-  the user is already signed in. After a successful sign-in the original request continues with the same `state`,
+- `prompt=login` — Ends the browser's hosted login session (a signed-in session is invalidated; a session nobody is
+  signed in to is kept) and shows `/login`, even when the user is already signed in. After a successful sign-in the original request continues with the same `state`,
   `redirect_uri` and PKCE challenge, and the code is issued to the user who just signed in. The resumed request no
   longer carries `prompt`, so it does not ask for a login again.
 - `max_age=0` — Same as `prompt=login`. Other `max_age` values are accepted but not enforced.
-- `prompt=none` — Never shows the login page. Without a login session the browser is redirected to the redirect URI
-  with `error=login_required` (and `state`). `none` combined with another value is an `invalid_request`.
-- `prompt=consent` and `prompt=select_account` are not supported; consent is not required for the Albedo clients.
+- `prompt=none` — Never shows the login page. Without a usable login session (none, or one expired by a password
+  change), or together with `max_age=0`, the browser is redirected to the redirect URI with `error=login_required`
+  (and `state`). `none` combined with another prompt value is an `invalid_request`.
+- A repeated `prompt` or `max_age` parameter is an `invalid_request`.
+- Prompt values are case-sensitive. Unknown values, including `consent`, `select_account` and upper-case spellings
+  such as `LOGIN`, are ignored; consent is not required for the Albedo clients.
+- Parameters are read like the authorization endpoint reads them: from the query string for `GET`, and from the
+  form body for `POST`. A forced login resumes as a `GET` with exactly those parameters minus `prompt` and
+  `max_age`. A `POST` that sends the same parameter in both the query string and the body is rejected with `400`.
 
 These parameters apply only when the `client_id` and `redirect_uri` are registered (the `redirect_uri` may be omitted
 when the client has a single one). Otherwise the request is left to the authorization endpoint, which returns its

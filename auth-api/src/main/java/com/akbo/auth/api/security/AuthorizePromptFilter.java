@@ -42,18 +42,27 @@ import java.util.stream.Collectors;
  * authorization endpoint for every client, OIDC scope or not.
  *
  * <ul>
- *   <li>{@code prompt=login}, or {@code max_age=0}: the hosted login session is ended and the
- *       browser is sent to the login page. The authorization request is saved without {@code
- *       prompt} and {@code max_age}, so once the user signs in it continues (same {@code state},
- *       {@code redirect_uri} and PKCE challenge) without forcing another login.
+ *   <li>{@code prompt=login}, or {@code max_age=0}: a signed-in hosted login session is ended (a
+ *       session nobody is signed in to is kept) and the browser is sent to the login page. The
+ *       authorization request is saved without {@code prompt} and {@code max_age}, so once the user
+ *       signs in it continues (same {@code state}, {@code redirect_uri} and PKCE challenge) without
+ *       forcing another login.
  *   <li>{@code prompt=none} without a usable login session: {@code login_required} is returned to
- *       the client's redirect URI instead of showing the login page. {@code none} combined with
- *       another value is an {@code invalid_request}.
+ *       the client's redirect URI instead of showing the login page. {@code prompt=none} with
+ *       {@code max_age=0} also returns {@code login_required}, since it asks for a fresh login that
+ *       cannot be shown. {@code none} combined with another prompt value, or a repeated {@code
+ *       prompt} or {@code max_age}, is an {@code invalid_request}.
  * </ul>
  *
  * Only requests from a registered client with a registered redirect URI are handled; anything else
- * is left to the authorization endpoint, which reports the error without redirecting. Other {@code
- * max_age} values and the {@code consent} and {@code select_account} prompts are not enforced.
+ * is left to the authorization endpoint, which reports the error without redirecting. Prompt values
+ * are case-sensitive; unknown values (including {@code consent}, {@code select_account} and
+ * upper-case spellings) are ignored, and {@code max_age} values other than {@code 0} are not
+ * enforced.
+ *
+ * <p>Parameters are read as the authorization endpoint reads them: for GET from the query string,
+ * for POST from the form body excluding keys that appear in the query string. A POST that carries
+ * the same parameter in both the query string and the body is rejected with {@code 400}.
  */
 public class AuthorizePromptFilter extends OncePerRequestFilter {
 
@@ -90,8 +99,7 @@ public class AuthorizePromptFilter extends OncePerRequestFilter {
         final boolean get = "GET".equals(request.getMethod());
         // A POST without response_type is a consent submission, not an authorization request
         return !(get || "POST".equals(request.getMethod()))
-                || !StringUtils.hasText(
-                        parameters(request).getFirst(OAuth2ParameterNames.RESPONSE_TYPE));
+                || !StringUtils.hasText(request.getParameter(OAuth2ParameterNames.RESPONSE_TYPE));
     }
 
     @Override
@@ -100,11 +108,24 @@ public class AuthorizePromptFilter extends OncePerRequestFilter {
             final HttpServletResponse response,
             final FilterChain filterChain)
             throws ServletException, IOException {
-        final MultiValueMap<String, String> parameters = parameters(request);
+        final AuthorizationParameters read = parameters(request);
+        if (read.conflicting()) {
+            // RFC 6749 section 3.1: parameters must not be included more than once
+            response.sendError(
+                    HttpServletResponse.SC_BAD_REQUEST, OAuth2ErrorCodes.INVALID_REQUEST);
+            return;
+        }
+        final MultiValueMap<String, String> parameters = read.values();
+        if (!StringUtils.hasText(parameters.getFirst(OAuth2ParameterNames.RESPONSE_TYPE))) {
+            // Not an authorization request as the endpoint reads it (e.g. a consent submission)
+            filterChain.doFilter(request, response);
+            return;
+        }
+        final boolean repeated = count(parameters, PROMPT) > 1 || count(parameters, MAX_AGE) > 1;
         final Set<String> prompts = prompts(parameters);
         final boolean forceLogin = prompts.contains(LOGIN) || "0".equals(maxAge(parameters));
         final boolean silentOnly = prompts.contains(NONE);
-        if (!forceLogin && !silentOnly) {
+        if (!forceLogin && !silentOnly && !repeated) {
             filterChain.doFilter(request, response);
             return;
         }
@@ -116,8 +137,11 @@ public class AuthorizePromptFilter extends OncePerRequestFilter {
             return;
         }
 
-        if (silentOnly && prompts.size() > 1) {
+        if (repeated || (silentOnly && prompts.size() > 1)) {
             sendError(response, redirectUri, OAuth2ErrorCodes.INVALID_REQUEST, parameters);
+        } else if (silentOnly && forceLogin) {
+            // max_age=0 asks for a fresh login, which prompt=none forbids showing
+            sendError(response, redirectUri, LOGIN_REQUIRED, parameters);
         } else if (silentOnly) {
             if (hasLoginSession(request)) {
                 filterChain.doFilter(request, response);
@@ -130,9 +154,10 @@ public class AuthorizePromptFilter extends OncePerRequestFilter {
     }
 
     /**
-     * Ends the hosted login session and sends the browser to the login page, with the authorization
-     * request (minus {@code prompt} and {@code max_age}) saved in a new session for the login
-     * success handler to resume.
+     * Ends a signed-in hosted login session and sends the browser to the login page, with the
+     * authorization request (minus {@code prompt} and {@code max_age}) saved for the login success
+     * handler to resume. A session nobody is signed in to is kept, so other state in it (another
+     * tab's saved request, a social-login request) survives.
      */
     private void forceLogin(
             final HttpServletRequest request,
@@ -140,7 +165,7 @@ public class AuthorizePromptFilter extends OncePerRequestFilter {
             final MultiValueMap<String, String> parameters)
             throws IOException {
         final HttpSession existing = request.getSession(false);
-        if (existing != null) {
+        if (existing != null && isSignedIn()) {
             sessionRegistry.removeSessionInformation(existing.getId());
             existing.invalidate();
         }
@@ -152,12 +177,16 @@ public class AuthorizePromptFilter extends OncePerRequestFilter {
         response.sendRedirect(request.getContextPath() + loginUrl);
     }
 
-    private boolean hasLoginSession(final HttpServletRequest request) {
+    private static boolean isSignedIn() {
         final Authentication authentication =
                 SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null
-                || !authentication.isAuthenticated()
-                || authentication instanceof AnonymousAuthenticationToken) {
+        return authentication != null
+                && authentication.isAuthenticated()
+                && !(authentication instanceof AnonymousAuthenticationToken);
+    }
+
+    private boolean hasLoginSession(final HttpServletRequest request) {
+        if (!isSignedIn()) {
             return false;
         }
         final HttpSession session = request.getSession(false);
@@ -185,10 +214,19 @@ public class AuthorizePromptFilter extends OncePerRequestFilter {
                     ? client.getRedirectUris().iterator().next()
                     : null;
         }
-        if (requested.size() != 1 || !client.getRedirectUris().contains(requested.get(0))) {
+        if (requested.size() != 1) {
             return null;
         }
-        return requested.get(0);
+        // Redirect only to the registered value itself
+        return client.getRedirectUris().stream()
+                .filter(registered -> registered.equals(requested.get(0)))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private static int count(final MultiValueMap<String, String> parameters, final String name) {
+        final List<String> values = parameters.get(name);
+        return values == null ? 0 : values.size();
     }
 
     private static void sendError(
@@ -221,24 +259,50 @@ public class AuthorizePromptFilter extends OncePerRequestFilter {
         return maxAge == null ? null : maxAge.trim();
     }
 
+    /** The parameters the authorization endpoint would read, and whether a POST repeats one. */
+    private record AuthorizationParameters(
+            MultiValueMap<String, String> values, boolean conflicting) {}
+
     /**
-     * Like the authorization endpoint, a GET request's parameters are taken from the query string
-     * only, not from a form body.
+     * Reads the parameters as the authorization endpoint does: a GET's from the query string, a
+     * POST's from the form body without the keys that appear in the query string. A POST key that
+     * has values in both places is a conflict.
      */
-    private static MultiValueMap<String, String> parameters(final HttpServletRequest request) {
+    private static AuthorizationParameters parameters(final HttpServletRequest request) {
         final MultiValueMap<String, String> parameters = new LinkedMultiValueMap<>();
         final boolean get = "GET".equals(request.getMethod());
         final String query = request.getQueryString() == null ? "" : request.getQueryString();
-        request.getParameterMap()
-                .forEach(
-                        (name, values) -> {
-                            if (!get || query.contains(name)) {
-                                for (final String value : values) {
-                                    parameters.add(name, value == null ? "" : value);
-                                }
-                            }
-                        });
-        return parameters;
+        final MultiValueMap<String, String> queryValues =
+                get ? new LinkedMultiValueMap<>() : queryParameters(query);
+        boolean conflicting = false;
+        for (final Map.Entry<String, String[]> entry : request.getParameterMap().entrySet()) {
+            final String name = entry.getKey();
+            final String[] values = entry.getValue();
+            final boolean inQuery = query.contains(name);
+            if (get ? inQuery : !inQuery) {
+                for (final String value : values) {
+                    parameters.add(name, value == null ? "" : value);
+                }
+            } else if (!get && values.length > count(queryValues, name)) {
+                conflicting = true;
+            }
+        }
+        return new AuthorizationParameters(parameters, conflicting);
+    }
+
+    private static MultiValueMap<String, String> queryParameters(final String query) {
+        final MultiValueMap<String, String> values = new LinkedMultiValueMap<>();
+        for (final String pair : query.split("&")) {
+            if (pair.isEmpty()) {
+                continue;
+            }
+            final int equals = pair.indexOf('=');
+            final String name = equals < 0 ? pair : pair.substring(0, equals);
+            values.add(
+                    UriUtils.decode(name.replace("+", " "), StandardCharsets.UTF_8),
+                    equals < 0 ? "" : pair.substring(equals + 1));
+        }
+        return values;
     }
 
     /**

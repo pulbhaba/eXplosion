@@ -62,6 +62,7 @@ class AuthorizePromptIntegrationTest {
     @Autowired UserService userService;
     @Autowired ObjectMapper objectMapper;
     @Autowired JwtDecoder jwtDecoder;
+    @Autowired org.springframework.security.core.session.SessionRegistry sessionRegistry;
 
     private static TimeZone originalTimeZone;
 
@@ -265,6 +266,155 @@ class AuthorizePromptIntegrationTest {
         assertThat(session.isInvalid(), is(false));
     }
 
+    @Test
+    void promptNoneWithMaxAgeZero_withLoginSession_returnsLoginRequired() throws Exception {
+        MockHttpSession session = login(null, "prompt-first");
+
+        String location =
+                redirectOf(authorize(Map.of("prompt", "none", "max_age", "0")).session(session));
+
+        assertThat(location, startsWith(REDIRECT_URI));
+        assertThat(query(location).getFirst("error"), equalTo("login_required"));
+        assertThat(query(location).getFirst("code"), nullValue());
+        assertThat(session.isInvalid(), is(false));
+    }
+
+    @Test
+    void promptLogin_withSessionNobodyIsSignedInTo_keepsSessionState() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("other-in-flight-state", "kept");
+
+        mockMvc.perform(authorize(Map.of("prompt", "login", "state", "keep")).session(session))
+                .andExpect(redirectedUrl("/login"));
+
+        assertThat(session.isInvalid(), is(false));
+        assertThat(session.getAttribute("other-in-flight-state"), equalTo("kept"));
+        String resumed = loginAndGetRedirect(session, "prompt-first");
+        assertThat(resumed, not(containsString("prompt")));
+        String location = redirectOf(get(URI.create(resumed)).session(session));
+        assertThat(query(location).getFirst("state"), equalTo("keep"));
+        assertThat(query(location).getFirst("code"), notNullValue());
+    }
+
+    @Test
+    void promptLogin_onPostAuthorizationRequest_resumesWithTheBodyParameters() throws Exception {
+        MockHttpSession firstUser = login(null, "prompt-first");
+
+        MvcResult forced =
+                mockMvc.perform(authorizePost("prompt", "login").session(firstUser))
+                        .andExpect(redirectedUrl("/login"))
+                        .andReturn();
+        assertThat(firstUser.isInvalid(), is(true));
+        MockHttpSession session = (MockHttpSession) forced.getRequest().getSession(false);
+
+        String resumed = loginAndGetRedirect(session, "prompt-second");
+        assertThat(resumed, containsString("/oauth2/authorize?"));
+        assertThat(resumed, not(containsString("prompt")));
+        String location = redirectOf(get(URI.create(resumed)).session(session));
+        assertThat(location, startsWith(REDIRECT_URI));
+        assertThat(query(location).getFirst("state"), equalTo("post-state"));
+        Map<String, Object> tokens = exchange(query(location).getFirst("code"));
+        assertThat(
+                jwtDecoder.decode((String) tokens.get("access_token")).getSubject(),
+                equalTo("prompt-second"));
+    }
+
+    @Test
+    void postAuthorizationRequest_withParameterInQueryAndBody_isRejected() throws Exception {
+        MockHttpSession session = login(null, "prompt-first");
+
+        MvcResult result =
+                mockMvc.perform(
+                                authorizePost("prompt", "login")
+                                        .queryParam("state", "from-query")
+                                        .session(session))
+                        .andReturn();
+
+        assertThat(result.getResponse().getStatus(), is(400));
+        assertThat(result.getResponse().getRedirectedUrl(), nullValue());
+        assertThat(session.isInvalid(), is(false));
+    }
+
+    @Test
+    void repeatedPromptOrMaxAge_isInvalidRequest() throws Exception {
+        MockHttpSession session = login(null, "prompt-first");
+
+        for (String[] repeated :
+                new String[][] {
+                    {"prompt", "none", "prompt", "login"},
+                    {"prompt", "login", "prompt", "login"},
+                    {"max_age", "0", "max_age", "3600"}
+                }) {
+            String location =
+                    redirectOf(
+                            authorizeWith(concat(repeated, "redirect_uri", REDIRECT_URI))
+                                    .session(session));
+            assertThat(location, startsWith(REDIRECT_URI));
+            assertThat(query(location).getFirst("error"), equalTo("invalid_request"));
+            assertThat(query(location).getFirst("code"), nullValue());
+        }
+        assertThat(session.isInvalid(), is(false));
+    }
+
+    @Test
+    void promptNone_withInvalidClientOrRedirectUri_isNotRedirected() throws Exception {
+        assertNotRedirectedToClient(
+                authorize(Map.of("prompt", "none", "redirect_uri", "https://evil.example/cb")));
+        assertNotRedirectedToClient(
+                authorizeWith(
+                        "prompt",
+                        "none",
+                        "redirect_uri",
+                        REDIRECT_URI,
+                        "redirect_uri",
+                        "https://evil.example/cb"));
+        MockHttpServletRequestBuilder unknownClient =
+                get(
+                        UriComponentsBuilder.fromPath("/oauth2/authorize")
+                                .queryParam("response_type", "code")
+                                .queryParam("client_id", "no-such-client")
+                                .queryParam("redirect_uri", "https://evil.example/cb")
+                                .queryParam("prompt", "none")
+                                .queryParam("state", "xyz")
+                                .build()
+                                .encode()
+                                .toUri());
+        assertNotRedirectedToClient(unknownClient);
+    }
+
+    @Test
+    void promptNone_withSessionExpiredByPasswordChange_returnsLoginRequired() throws Exception {
+        MockHttpSession session = login(null, "prompt-first");
+        sessionRegistry.getSessionInformation(session.getId()).expireNow();
+
+        String location = redirectOf(authorize(Map.of("prompt", "none")).session(session));
+
+        assertThat(location, startsWith(REDIRECT_URI));
+        assertThat(query(location).getFirst("error"), equalTo("login_required"));
+    }
+
+    @Test
+    void unknownAndUpperCasePromptValues_areIgnored() throws Exception {
+        MockHttpSession session = login(null, "prompt-first");
+
+        for (String prompt : new String[] {"LOGIN", "NONE", "consent", "select_account", "foo"}) {
+            String location = redirectOf(authorize(Map.of("prompt", prompt)).session(session));
+            assertThat(prompt, location, startsWith(REDIRECT_URI));
+            assertThat(prompt, query(location).getFirst("code"), notNullValue());
+        }
+        assertThat(session.isInvalid(), is(false));
+
+        // Without a session, NONE is not prompt=none: the login page is shown
+        mockMvc.perform(authorize(Map.of("prompt", "NONE")).accept(MediaType.TEXT_HTML))
+                .andExpect(redirectedUrlPattern("**/login"));
+    }
+
+    private static String[] concat(String[] first, String... second) {
+        String[] all = java.util.Arrays.copyOf(first, first.length + second.length);
+        System.arraycopy(second, 0, all, first.length, second.length);
+        return all;
+    }
+
     // --- helpers -------------------------------------------------------------------------
 
     private void createAccount(String username) {
@@ -326,6 +476,52 @@ class AuthorizePromptIntegrationTest {
         }
         extra.forEach(uri::queryParam);
         return get(uri.build().encode().toUri());
+    }
+
+    /** An authorization request with the extra parameters appended as given, repeats included. */
+    private MockHttpServletRequestBuilder authorizeWith(String... namesAndValues) throws Exception {
+        UriComponentsBuilder uri =
+                UriComponentsBuilder.fromPath("/oauth2/authorize")
+                        .queryParam("response_type", "code")
+                        .queryParam("client_id", CLIENT_ID)
+                        .queryParam("scope", "read write")
+                        .queryParam("code_challenge", challenge())
+                        .queryParam("code_challenge_method", "S256")
+                        .queryParam("state", "xyz");
+        for (int i = 0; i < namesAndValues.length; i += 2) {
+            uri.queryParam(namesAndValues[i], namesAndValues[i + 1]);
+        }
+        return get(uri.build().encode().toUri());
+    }
+
+    /** A POST authorization request with its parameters in the form body. */
+    private MockHttpServletRequestBuilder authorizePost(String... extraNamesAndValues)
+            throws Exception {
+        MockHttpServletRequestBuilder request =
+                post("/oauth2/authorize")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("response_type", "code")
+                        .param("client_id", CLIENT_ID)
+                        .param("redirect_uri", REDIRECT_URI)
+                        .param("scope", "read write")
+                        .param("code_challenge", challenge())
+                        .param("code_challenge_method", "S256")
+                        .param("state", "post-state");
+        for (int i = 0; i < extraNamesAndValues.length; i += 2) {
+            request.param(extraNamesAndValues[i], extraNamesAndValues[i + 1]);
+        }
+        return request;
+    }
+
+    private String redirectOf(MockHttpServletRequestBuilder request) throws Exception {
+        return mockMvc.perform(request).andReturn().getResponse().getRedirectedUrl();
+    }
+
+    private void assertNotRedirectedToClient(MockHttpServletRequestBuilder request)
+            throws Exception {
+        MvcResult result = mockMvc.perform(request).andReturn();
+        assertThat(result.getResponse().getStatus(), is(400));
+        assertThat(result.getResponse().getRedirectedUrl(), nullValue());
     }
 
     private static MultiValueMap<String, String> query(String location) {
