@@ -27,9 +27,15 @@ public class Config {
         return new ModelMapper();
     }
 
+    /**
+     * AES key that encrypts and decrypts password-reset link tokens ({@code PasswordServiceImpl}).
+     * It is derived from {@code spring.security.client.secret} and {@code
+     * spring.security.client.salt} and has nothing to do with JWTs, which are signed and verified
+     * with the RSA keys of {@link JwtSigningKeyConfiguration} only.
+     */
     @Bean
-    public SecretKey getSymmetricKey() {
-        log.info("Symmetric key bean is creating.");
+    public SecretKey passwordResetLinkKey() {
+        log.info("Password reset link encryption key is being derived.");
         return PasswordTools.getKeyFromPassword(encryptSecret, encryptSalt);
     }
 
