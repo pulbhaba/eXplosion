@@ -16,7 +16,9 @@ import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -36,6 +38,26 @@ class FlywayMigrationMySqlIntegrationTest {
                     + "oauth2-authorization-consent-schema.sql,"
                     + "classpath:org/springframework/security/oauth2/server/authorization/client/"
                     + "oauth2-registered-client-schema.sql";
+
+    /** The token and attribute columns V3 widens from BLOB to MEDIUMBLOB (#66). */
+    private static final List<String> AUTHORIZATION_BLOB_COLUMNS =
+            List.of(
+                    "attributes",
+                    "authorization_code_value",
+                    "authorization_code_metadata",
+                    "access_token_value",
+                    "access_token_metadata",
+                    "oidc_id_token_value",
+                    "oidc_id_token_metadata",
+                    "refresh_token_value",
+                    "refresh_token_metadata",
+                    "user_code_value",
+                    "user_code_metadata",
+                    "device_code_value",
+                    "device_code_metadata");
+
+    /** Larger than a MySQL BLOB (64 KiB), well within a MEDIUMBLOB (16 MiB). */
+    private static final int LARGER_THAN_BLOB = 100 * 1024;
 
     @Container
     private static final MySQLContainer<?> MYSQL =
@@ -57,6 +79,8 @@ class FlywayMigrationMySqlIntegrationTest {
         final JdbcTemplate jdbc = jdbc(database);
         assertThat(historyType(database, "1")).containsExactly("SQL");
         assertNoPendingMigrations(database);
+        assertAuthorizationBlobsAreMediumBlob(database);
+        assertStoresAttributesLargerThanBlob(database);
         assertThat(jdbc.queryForObject("select count(*) from roles", Integer.class)).isEqualTo(4);
         assertThat(
                         jdbc.queryForObject(
@@ -73,14 +97,19 @@ class FlywayMigrationMySqlIntegrationTest {
                 .update(
                         "insert into users (id, username, display_name, failed_login_attempts)"
                                 + " values (42, 'kept', 'Pen', 0)");
+        insertAuthorization(database);
 
         try (ConfigurableApplicationContext context = startService(database)) {
             assertThat(context.isRunning()).isTrue();
         }
 
         assertThat(historyType(database, "1")).containsExactly("BASELINE");
+        assertThat(historyType(database, "3")).containsExactly("SQL");
         assertNoPendingMigrations(database);
         assertSameSchema(database, migratedReference("reference_dev"));
+        assertAuthorizationBlobsAreMediumBlob(database);
+        assertAuthorizationKept(database);
+        assertStoresAttributesLargerThanBlob(database);
         assertThat(
                         jdbc(database)
                                 .queryForMap(
@@ -98,6 +127,7 @@ class FlywayMigrationMySqlIntegrationTest {
                 .update(
                         "insert into users (id, username, failed_login_attempts)"
                                 + " values (42, 'kept', 0)");
+        insertAuthorization(database);
 
         try (ConfigurableApplicationContext context = startService(database)) {
             assertThat(context.isRunning()).isTrue();
@@ -105,8 +135,11 @@ class FlywayMigrationMySqlIntegrationTest {
 
         assertThat(historyType(database, "1")).containsExactly("BASELINE");
         assertThat(historyType(database, "2")).containsExactly("SQL");
+        assertThat(historyType(database, "3")).containsExactly("SQL");
         assertNoPendingMigrations(database);
         assertSameSchema(database, migratedReference("reference_v010"));
+        assertAuthorizationBlobsAreMediumBlob(database);
+        assertAuthorizationKept(database);
         assertThat(
                         jdbc(database)
                                 .queryForMap(
@@ -129,10 +162,83 @@ class FlywayMigrationMySqlIntegrationTest {
                         "--spring.sql.init.schema-locations=" + SAS_SCHEMA_SCRIPTS)) {
             assertThat(context.isRunning()).isTrue();
         }
+        // The Authorization Server's schema script is database-neutral and declares BLOB; its
+        // documentation asks MySQL users to widen these columns, which V3 does. Apply the same
+        // change so the comparison covers every other column.
+        loadScript(generated, "db/migration/V3__widen_oauth2_authorization_blobs.sql");
 
         assertSameSchema(migrated, generated);
         assertThat(jdbc(migrated).queryForObject("select next_val from user_sequence", Long.class))
                 .isEqualTo(100000L);
+    }
+
+    private static void assertAuthorizationBlobsAreMediumBlob(final String database) {
+        final List<Map<String, Object>> columns =
+                jdbc(database)
+                        .queryForList(
+                                "select column_name, column_type, is_nullable, column_default"
+                                        + " from information_schema.columns"
+                                        + " where table_schema = ?"
+                                        + " and table_name = 'oauth2_authorization'"
+                                        + " and data_type like '%blob'",
+                                database);
+        assertThat(columns)
+                .extracting(column -> column.get("COLUMN_NAME"))
+                .containsExactlyInAnyOrderElementsOf(AUTHORIZATION_BLOB_COLUMNS);
+        assertThat(columns)
+                .allSatisfy(
+                        column -> {
+                            assertThat(column.get("COLUMN_TYPE")).isEqualTo("mediumblob");
+                            assertThat(column.get("IS_NULLABLE")).isEqualTo("YES");
+                            assertThat(column.get("COLUMN_DEFAULT")).isNull();
+                        });
+    }
+
+    /** An authorization stored before the upgrade, with a token and its attributes. */
+    private static void insertAuthorization(final String database) {
+        jdbc(database)
+                .update(
+                        "insert into oauth2_authorization (id, registered_client_id,"
+                                + " principal_name, authorization_grant_type, attributes,"
+                                + " access_token_value, access_token_metadata)"
+                                + " values ('kept-authorization', 'client', 'kept', 'password',"
+                                + " ?, ?, ?)",
+                        "{\"principal\":\"kept\"}".getBytes(StandardCharsets.UTF_8),
+                        "kept-token".getBytes(StandardCharsets.UTF_8),
+                        "{\"metadata\":true}".getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void assertAuthorizationKept(final String database) {
+        final Map<String, Object> row =
+                jdbc(database)
+                        .queryForMap(
+                                "select principal_name, attributes, access_token_value,"
+                                        + " access_token_metadata from oauth2_authorization"
+                                        + " where id = 'kept-authorization'");
+        assertThat(row).containsEntry("principal_name", "kept");
+        assertThat(new String((byte[]) row.get("attributes"), StandardCharsets.UTF_8))
+                .isEqualTo("{\"principal\":\"kept\"}");
+        assertThat(new String((byte[]) row.get("access_token_value"), StandardCharsets.UTF_8))
+                .isEqualTo("kept-token");
+        assertThat(new String((byte[]) row.get("access_token_metadata"), StandardCharsets.UTF_8))
+                .isEqualTo("{\"metadata\":true}");
+    }
+
+    private static void assertStoresAttributesLargerThanBlob(final String database) {
+        final byte[] attributes = new byte[LARGER_THAN_BLOB];
+        Arrays.fill(attributes, (byte) 'a');
+        final JdbcTemplate jdbc = jdbc(database);
+        jdbc.update(
+                "insert into oauth2_authorization (id, registered_client_id, principal_name,"
+                        + " authorization_grant_type, attributes) values ('large', 'client',"
+                        + " 'large', 'password', ?)",
+                (Object) attributes);
+        assertThat(
+                        jdbc.queryForObject(
+                                "select length(attributes) from oauth2_authorization"
+                                        + " where id = 'large'",
+                                Integer.class))
+                .isEqualTo(LARGER_THAN_BLOB);
     }
 
     /** A new database brought to the latest version by the migrations alone. */

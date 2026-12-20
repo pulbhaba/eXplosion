@@ -72,6 +72,24 @@ the columns it changes nothing. Existing rows keep their data; accounts get no p
 `src/test/resources/db/fixtures/v0.1.0-schema.sql` holds the v0.1.0 schema dump the migration test
 upgrades.
 
+## V3: wider Authorization Server columns
+
+The Authorization Server schema script is database-neutral and declares the token and attribute
+columns of `oauth2_authorization` as `BLOB`, which MySQL limits to 64 KiB. `attributes` holds the
+serialized principal, including the user attributes social-login providers return, so a large
+authorization could not be saved. As the Authorization Server documentation recommends for MySQL,
+`V3__widen_oauth2_authorization_blobs.sql` changes `attributes` and every `*_value` / `*_metadata`
+column (`authorization_code`, `access_token`, `oidc_id_token`, `refresh_token`, `user_code`,
+`device_code`) to `MEDIUMBLOB` (16 MiB). They stay nullable without a default and keep their
+position.
+
+A single `ALTER TABLE ... MODIFY` rewrites the table, so it briefly locks it; existing rows keep
+their data. On a column that is already `MEDIUMBLOB` the statement changes nothing, so a database
+widened by hand migrates as well. The migration test checks the new types on fresh and upgraded
+databases, that a stored authorization survives the upgrade, and that attributes over 64 KiB fit.
+Because the Authorization Server's own script still declares `BLOB`, the test applies `V3` to the
+schema Hibernate and that script generate before comparing it with the migrated one.
+
 ## Existing databases and the baseline
 
 Databases created before Flyway (the local Docker Compose stack and production) already contain every
@@ -82,8 +100,8 @@ Databases created before Flyway (the local Docker Compose stack and production) 
    version 1 (`Schema created before Flyway`) instead of running `V1__baseline.sql`, which would fail
    on the existing tables.
 2. It then applies every migration after version 1, starting with `V2`, which adds the pen name
-   columns when the database predates them.
-3. Hibernate validates the schema. Existing rows are kept; the migrations only add columns.
+   columns when the database predates them, and `V3`, which widens the Authorization Server columns.
+3. Hibernate validates the schema. Existing rows are kept; the migrations only add or widen columns.
 
 An **empty** database (no tables at all, for example a new `mysql-data` volume) is never baselined:
 Flyway logs `All configured schemas are empty; baseline operation skipped`, runs `V1__baseline.sql`
@@ -125,7 +143,8 @@ diff existing.sql v1.sql
 
 Any other difference (columns, keys, collation, Authorization Server tables) must be fixed before the
 first Flyway deploy, by hand or with a reconcile migration like `V2`, and the check repeated. After the
-deploy, the same dump of the upgraded database should match `V1` plus `flyway_schema_history`.
+deploy, the same dump of the upgraded database should match a fresh database migrated to the latest
+version (V1 plus every later migration) plus `flyway_schema_history`.
 
 ## Adding a migration
 
