@@ -9,6 +9,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.core.*;
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
+import org.springframework.security.oauth2.core.oidc.OidcScopes;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
@@ -209,21 +210,29 @@ public class OAuth2PasswordAuthenticationProvider implements AuthenticationProvi
         return registeredClient;
     }
 
+    /**
+     * The requested scopes, or every client scope when none is requested, without {@code openid}.
+     * This grant issues no ID token, and the refresh-token grant requires one for an authorization
+     * that holds {@code openid}, so granting it would make the refresh token unusable.
+     */
     private Set<String> resolveScopes(
             final RegisteredClient registeredClient, final String requestedScope) {
+        Set<String> scopes;
         if (requestedScope == null || requestedScope.isBlank()) {
-            return registeredClient.getScopes();
+            scopes = new LinkedHashSet<>(registeredClient.getScopes());
+        } else {
+            scopes =
+                    Arrays.stream(requestedScope.split(" "))
+                            .map(String::trim)
+                            .filter(s -> !s.isBlank())
+                            .collect(Collectors.toCollection(LinkedHashSet::new));
+            if (!registeredClient.getScopes().containsAll(scopes)) {
+                throw new OAuth2AuthenticationException(
+                        new OAuth2Error(OAuth2ErrorCodes.INVALID_SCOPE));
+            }
         }
-        Set<String> requested =
-                Arrays.stream(requestedScope.split(" "))
-                        .map(String::trim)
-                        .filter(s -> !s.isBlank())
-                        .collect(Collectors.toSet());
-        if (!registeredClient.getScopes().containsAll(requested)) {
-            throw new OAuth2AuthenticationException(
-                    new OAuth2Error(OAuth2ErrorCodes.INVALID_SCOPE));
-        }
-        return requested;
+        scopes.remove(OidcScopes.OPENID);
+        return Collections.unmodifiableSet(scopes);
     }
 
     @SuppressWarnings("unused")

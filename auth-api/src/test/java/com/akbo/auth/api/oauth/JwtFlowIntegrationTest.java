@@ -24,6 +24,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -283,6 +284,29 @@ class JwtFlowIntegrationTest {
     }
 
     @Test
+    void refreshGrant_afterPasswordGrantWithoutScope_succeedsWithoutOpenid() throws Exception {
+        Map<String, Object> tokens = issueTokens("testuser", null);
+        assertThat((String) tokens.get("scope"), not(containsString("openid")));
+
+        Map<String, Object> refreshed = refresh((String) tokens.get("refresh_token"));
+
+        assertThat((String) refreshed.get("scope"), not(containsString("openid")));
+        assertThat(
+                jwtDecoder.decode((String) refreshed.get("access_token")).getSubject(),
+                equalTo("testuser"));
+    }
+
+    @Test
+    void refreshGrant_afterPasswordGrantRequestingOpenid_succeeds() throws Exception {
+        Map<String, Object> tokens = issueTokens("testuser", "openid read");
+        assertThat(tokens.get("scope"), equalTo("read"));
+
+        Map<String, Object> refreshed = refresh((String) tokens.get("refresh_token"));
+
+        assertThat(refreshed.get("scope"), equalTo("read"));
+    }
+
+    @Test
     void refreshGrant_reflectsRoleChangedAfterLogin() throws Exception {
         UserDto promoted = new UserDto();
         promoted.setUsername("promoteduser");
@@ -399,17 +423,23 @@ class JwtFlowIntegrationTest {
     }
 
     private Map<String, Object> issueTokens(String username) throws Exception {
+        return issueTokens(username, "read");
+    }
 
+    private Map<String, Object> issueTokens(String username, String scope) throws Exception {
+        MockHttpServletRequestBuilder request =
+                post("/oauth2/token")
+                        .with(httpBasic("test-client", "test-secret"))
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .accept(MediaType.APPLICATION_JSON)
+                        .param("grant_type", "password")
+                        .param("username", username)
+                        .param("password", "AdminPassword1!");
+        if (scope != null) {
+            request.param("scope", scope);
+        }
         MvcResult tokenResult =
-                mockMvc.perform(
-                                post("/oauth2/token")
-                                        .with(httpBasic("test-client", "test-secret"))
-                                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                                        .accept(MediaType.APPLICATION_JSON)
-                                        .param("grant_type", "password")
-                                        .param("username", username)
-                                        .param("password", "AdminPassword1!")
-                                        .param("scope", "read"))
+                mockMvc.perform(request)
                         .andExpect(status().isOk())
                         .andExpect(jsonPath("$.access_token", not(emptyOrNullString())))
                         .andReturn();
