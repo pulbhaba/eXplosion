@@ -22,6 +22,9 @@ to set a new password.
 - `PasswordChangeRequest` entity (`auth-data/src/main/java/com/akbo/auth/dao/entity/PasswordChangeRequest.java`)
   persists reset attempts with auditing enabled.
 - `PasswordTools` (`auth-client/src/main/java/com/akbo/auth/util/PasswordTools.java`) handles AES encryption/decryption.
+  The key is the `passwordResetLinkKey` bean (`Config`), derived from `spring.security.client.secret` /
+  `spring.security.client.salt` (env: `ENCRYPT_SECRET` / `ENCRYPT_SALT`). It only protects reset-link tokens; JWTs are
+  signed with the RSA key described in [JWT Token Generation](05_JWT_Token_Generation_v1.md#signing-key).
 
 ## Requesting a Reset Token
 
