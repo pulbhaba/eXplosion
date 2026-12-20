@@ -82,10 +82,14 @@ password and its hash are never included.
 The display name (pen name) is the account's public name: it is issued as the access token's `name` claim (see
 `05_JWT_Token_Generation_v1.md`) and shown, for example, as a novel's author. It is optional and not unique. The
 value is trimmed; a blank value means unset. When set it is 1–50 characters (Unicode code points) and must not
-contain control characters, line/paragraph separators, lone surrogates or invisible format characters (bidi
-embeddings, overrides and isolates, zero-width spaces, the byte-order mark). A zero-width joiner is allowed only
-between two visible characters, so emoji sequences work. The same character rules apply to `firstName`, `lastName`
-and `emailAddress`.
+contain control characters, line/paragraph separators, lone surrogates, private-use or unassigned code points, or
+invisible format characters (bidi embeddings, overrides and isolates, zero-width spaces, the byte-order mark). A
+zero-width joiner (U+200D) or non-joiner (U+200C) is allowed when it is not the first character and either follows
+a virama (canonical combining class 9; a ZWJ may also follow a ZWNJ that follows a virama), whatever comes next, or
+sits between two visible characters (a letter, mark, number, punctuation or symbol; invisible fillers such as
+U+3164 and a variation selector that does not modify a visible character do not count). This lets Sinhala, Malayalam
+and other Indic names and emoji sequences through; any other joiner is refused. This matches the albedo-novels
+pen-name rule. The same character rules apply to `firstName`, `lastName` and `emailAddress`.
 
 ### GET `/user/me`
 
