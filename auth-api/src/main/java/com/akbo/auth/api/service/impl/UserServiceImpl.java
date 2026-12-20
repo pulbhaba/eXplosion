@@ -75,7 +75,6 @@ public class UserServiceImpl implements UserService {
     @Override
     public UserDto createUser(final UserDto user) {
         PasswordPolicy.validate(user.getPassword());
-        final String displayName = AccountFieldPolicy.displayName(user.getDisplayName());
         final User existingUser;
         // early exit: an existing account is returned only for its id or its exact username.
         // findByUsername ignores case on MySQL, so the stored name is compared again here and a
@@ -92,6 +91,9 @@ public class UserServiceImpl implements UserService {
         if (Objects.nonNull(existingUser)) return mapToDto(existingUser);
 
         UsernamePolicy.validate(user.getUsername());
+        // Validated only when a new account is created, so a repeat call that matches an existing
+        // account with a stored legacy name is never refused.
+        final String displayName = AccountFieldPolicy.displayName(user.getDisplayName());
         if (userRepository.existsByUsernameIgnoreCase(user.getUsername())) {
             throw new ConflictException(USERNAME_NOT_AVAILABLE);
         }

@@ -74,7 +74,8 @@ Creates a new user using the supplied profile data.
 - **Profile fields:** the same rules as `PATCH /user/me` (see `04_Roles_and_Permissions_v1.md#account-self-service`).
   `emailAddress` is required. `displayName` (pen name), `firstName` and `lastName` are optional; values are trimmed
   and blank means unset. `displayName` is 1–50 characters, names at most 100, and none may contain control or
-  invisible formatting characters.
+  invisible formatting characters. In names, a zero-width joiner or non-joiner is allowed after a virama or between
+  two visible characters; `emailAddress` never allows one.
 - **Username:** must meet the [username policy](#username-policy). The value is not trimmed.
 - **Failure behaviour:** `400 Bad Request` before persistence for a missing username, a username outside the
   policy (message: the `UsernamePolicy.INVALID_MESSAGE` text), a reserved username or one equal to a registered

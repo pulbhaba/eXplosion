@@ -82,10 +82,23 @@ password and its hash are never included.
 The display name (pen name) is the account's public name: it is issued as the access token's `name` claim (see
 `05_JWT_Token_Generation_v1.md`) and shown, for example, as a novel's author. It is optional and not unique. The
 value is trimmed; a blank value means unset. When set it is 1–50 characters (Unicode code points) and must not
-contain control characters, line/paragraph separators, lone surrogates or invisible format characters (bidi
-embeddings, overrides and isolates, zero-width spaces, the byte-order mark). A zero-width joiner is allowed only
-between two visible characters, so emoji sequences work. The same character rules apply to `firstName`, `lastName`
-and `emailAddress`.
+contain control characters, line/paragraph separators, lone surrogates, private-use code points, or invisible
+format characters (bidi embeddings, overrides and isolates, zero-width spaces, the byte-order mark). A zero-width
+joiner (U+200D) or non-joiner (U+200C) is allowed when it is not the first character and either follows a virama
+(canonical combining class 9; a ZWJ may also follow a ZWNJ that follows a virama), whatever comes next, or sits
+between two visible characters (a letter, mark, number, punctuation or symbol; invisible fillers such as U+3164 and
+a variation selector that does not modify a visible character do not count). This lets Sinhala, Malayalam and other
+Indic names and emoji sequences through; any other joiner, including one next to a space, is refused. The same
+rules apply to `firstName` and `lastName`.
+
+This follows the albedo-novels pen-name rule, with one difference: the service checks character categories with the
+JVM's Unicode data (Unicode 13.0 on Java 17), so it does not refuse code points that data treats as unassigned, and
+counts them as visible. Characters added in later Unicode versions, such as newer emoji and their ZWJ sequences, are
+therefore accepted; albedo-novels, on Unicode 15.0 data, still refuses code points that are really unassigned. The
+virama list is fixed from Unicode 15.0 data.
+
+`emailAddress` uses a stricter check: it refuses every hidden character listed above, zero-width joiners and
+non-joiners included, because an invisible joiner would make a look-alike of another address.
 
 ### GET `/user/me`
 
