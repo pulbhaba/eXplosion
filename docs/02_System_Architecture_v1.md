@@ -225,7 +225,7 @@ See [JWT Token Generation](05_JWT_Token_Generation_v1.md) for the token and JWKS
 ```mermaid
 flowchart LR
     subgraph mysql["MySQL database"]
-        subgraph jpa["JPA entities (auth-data, schema by Hibernate ddl-auto=update)"]
+        subgraph jpa["JPA entities (auth-data, schema by Flyway migrations)"]
             users["users"]
             roles["roles"]
             userRoles["user_roles"]
@@ -234,7 +234,7 @@ flowchart LR
             revoked["revoked_jwt_tokens"]
             audit["Envers audit tables"]
         end
-        subgraph sas["Spring Authorization Server (JDBC, schema from spring.sql.init)"]
+        subgraph sas["Spring Authorization Server (JDBC, schema by Flyway migrations)"]
             regClient["oauth2_registered_client"]
             authz["oauth2_authorization"]
             consent["oauth2_authorization_consent"]

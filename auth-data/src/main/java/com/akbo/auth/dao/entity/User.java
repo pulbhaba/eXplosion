@@ -32,8 +32,8 @@ public class User extends AbstractEntity implements UserDetails, OAuth2User {
     /**
      * Optional pen name shown to other users and issued as the access token's {@code name} claim.
      * The policy allows 50 code points; the column holds 200 units so the value fits whether the
-     * database counts characters (MySQL utf8mb4) or UTF-16 units (H2). Nullable, so {@code
-     * ddl-auto=update} adds the column to an existing table with every row left unset.
+     * database counts characters (MySQL utf8mb4) or UTF-16 units (H2). Nullable: accounts created
+     * before the pen name feature have none.
      */
     @Getter
     @Column(length = 200)

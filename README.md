@@ -125,10 +125,11 @@ docker compose up --build -d
   map to the properties in [Configuration](#configuration).
 - Database initialization: the MySQL container creates the `auth` database on
   its first start and keeps it in the `mysql-data` volume. auth-api waits for
-  the MySQL health check, then creates its tables on startup
-  (`spring.jpa.hibernate.ddl-auto=update` plus the OAuth2 schema scripts), and
-  inserts the roles and the OAuth2 clients when they are missing. No manual SQL
-  is needed.
+  the MySQL health check, then Flyway creates or upgrades its tables on startup
+  (see [Database migrations](#database-migrations)), and auth-api inserts the
+  roles and the OAuth2 clients when they are missing. No manual SQL is needed.
+  An existing `mysql-data` volume from a build before Flyway is adopted as
+  schema version 1 on the first start; its data is kept.
 - Signing key: with the `dev` profile, auth-api generates a JWT signing key on
   the first start at `/app/data/jwt-signing-key.pem` and keeps it in the
   `auth-data` volume, so tokens stay valid when the container is recreated.
@@ -233,7 +234,10 @@ Database:
 - `spring.datasource.url` (default: `jdbc:mysql://localhost:3306/auth`)
 - `spring.datasource.username` (default: `root`)
 - `spring.datasource.password` (default: `test_pass`)
-- `spring.jpa.hibernate.ddl-auto` (default: `update`)
+- `spring.jpa.hibernate.ddl-auto` (default: `validate`; Flyway owns the schema, see
+  [Database migrations](#database-migrations))
+- `spring.flyway.baseline-on-migrate` (default: `true`) and `spring.flyway.baseline-version` (default: `1`): adopt a
+  database created before Flyway as version 1
 
 OAuth2 and Client Registration:
 
@@ -332,13 +336,21 @@ Actuator:
 
 - `management.endpoints.web.exposure.include=mappings` (exposes mappings endpoint)
 
-Schema Initialization:
+### Database migrations
 
-- `spring.sql.init.schema-locations` references the SQL schemas required by the Authorization Server tables. With
-  `spring.jpa.hibernate.ddl-auto=update`, JPA-managed tables evolve automatically; the OAuth2 tables are initialized
-  from these scripts.
-- `ddl-auto=update` only adds missing tables and columns; it never drops or alters existing ones. New nullable
-  columns such as `users.display_name` appear on the next start with every existing row left `NULL`.
+Flyway applies the versioned scripts in `auth-api/src/main/resources/db/migration` on startup, before JPA starts;
+Hibernate only validates the entities against the result (`ddl-auto=validate`) and never changes the schema.
+
+- An empty database runs every script, starting with `V1__baseline.sql` (entity, Envers audit and Authorization
+  Server tables).
+- A database created before Flyway (by `ddl-auto=update` and the Authorization Server schema scripts) has the `V1`
+  tables but no `flyway_schema_history`. `spring.flyway.baseline-on-migrate=true` with `baseline-version=1` records
+  it as version 1 without running `V1`, then applies the later scripts. Check such a database against `V1` before the
+  first upgrade; production in particular.
+- To change the schema, change the entity and add `V<next>__<description>.sql`; never edit a merged script.
+
+See [`docs/13_Database_Migrations_v1.md`](docs/13_Database_Migrations_v1.md) for the baseline reasoning, the
+pre-upgrade check, and how to write and test a migration.
 
 ## Role model
 
@@ -498,6 +510,9 @@ Run tests (if present):
 ./gradlew test
 ```
 
+The suite runs on H2. `FlywayMigrationMySqlIntegrationTest` also starts a MySQL 8.0 container with Testcontainers to
+test the migrations; it is skipped when no Docker daemon is available.
+
 ## Deployment
 
 - Build a bootable jar from `auth-api` if you prefer:
@@ -528,6 +543,7 @@ See the `docs/` directory for detailed guides:
 - `10_Deployment_v1.md`
 - `11_Social_Login_v1.md`
 - [`12_Security_Scanning_v1.md`](docs/12_Security_Scanning_v1.md): CI security scans, gate policy, and false-positive handling
+- [`13_Database_Migrations_v1.md`](docs/13_Database_Migrations_v1.md): Flyway migrations, baselining existing databases, and adding a migration
 
 ## Remaining Tasks
 
@@ -560,8 +576,8 @@ This project is licensed under the terms of the `LICENSE` file included in this 
 - Spring Authorization Server 1.5 and Spring Security 6.5 keep the existing endpoints, token formats, and client
   settings. The custom `password` grant still works but its `AuthorizationGrantType.PASSWORD` constant and
   `OAuth2AuthorizationServerConfiguration.applyDefaultSecurity` are deprecated for removal in the next major line.
-- Hibernate 6.6 and MySQL Connector/J 9 come with the new baseline. With `spring.jpa.hibernate.ddl-auto=update`, review
-  schema changes on the first start against an existing database.
+- Hibernate 6.6 and MySQL Connector/J 9 come with the new baseline. Schema changes now go through Flyway migrations
+  (#64); see [Database migrations](#database-migrations).
 - JUnit versions are managed by the Spring Boot BOM (JUnit 5.12); test runs need `junit-platform-launcher` on the test
   runtime classpath, which the root `build.gradle` declares.
 - `auth-api/build.gradle` overrides Tomcat, Netty, Jackson, and BouncyCastle versions for CVE fixes; see
