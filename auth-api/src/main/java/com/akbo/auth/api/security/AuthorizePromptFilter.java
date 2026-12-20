@@ -21,7 +21,6 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
-import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.util.UriUtils;
 
 import java.io.IOException;
@@ -235,15 +234,22 @@ public class AuthorizePromptFilter extends OncePerRequestFilter {
             final String errorCode,
             final MultiValueMap<String, String> parameters)
             throws IOException {
-        final UriComponentsBuilder uri =
-                UriComponentsBuilder.fromUriString(redirectUri)
-                        .queryParam(OAuth2ParameterNames.ERROR, errorCode);
+        // The target is the registered redirect URI; request values only follow it, encoded, in
+        // the query
+        final StringBuilder location =
+                new StringBuilder(redirectUri)
+                        .append(redirectUri.contains("?") ? '&' : '?')
+                        .append(OAuth2ParameterNames.ERROR)
+                        .append('=')
+                        .append(errorCode);
         final String state = parameters.getFirst(OAuth2ParameterNames.STATE);
         if (StringUtils.hasText(state)) {
-            uri.queryParam(
-                    OAuth2ParameterNames.STATE, UriUtils.encode(state, StandardCharsets.UTF_8));
+            location.append('&')
+                    .append(OAuth2ParameterNames.STATE)
+                    .append('=')
+                    .append(UriUtils.encode(state, StandardCharsets.UTF_8));
         }
-        response.sendRedirect(uri.build(true).toUriString());
+        response.sendRedirect(location.toString());
     }
 
     private static Set<String> prompts(final MultiValueMap<String, String> parameters) {
