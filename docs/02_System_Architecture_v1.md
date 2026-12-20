@@ -279,7 +279,7 @@ flowchart LR
 The Albedo Auth service utilizes the following technologies:
 
 - **Java 17**: Core programming language.
-- **Spring Boot 3.3.x**: Primary framework.
+- **Spring Boot 3.5.x**: Primary framework.
 - **Spring Security & Spring Authorization Server**: For authentication and OAuth2/OIDC.
 - **MySQL 8.x**: Relational database for persistence.
 - **Hibernate / JPA**: Object-Relational Mapping.
