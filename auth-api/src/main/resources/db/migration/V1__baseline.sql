@@ -7,14 +7,16 @@
 -- Hibernate generated, so later migrations can refer to them in every database.
 --
 -- Databases created before Flyway already hold these tables: Flyway baselines them at
--- version 1 (spring.flyway.baseline-on-migrate) and never runs this script there. An
--- empty database runs it. Never edit this file; add a new V<n>__<description>.sql.
+-- version 1 (spring.flyway.baseline-on-migrate) and never runs this script there; V2 adds
+-- the columns older builds did not create. An empty database runs it. The collation is
+-- pinned to the MySQL 8.0 default that pre-Flyway databases use; it decides how usernames
+-- compare under the unique key. Never edit this file; add a new V<n>__<description>.sql.
 
 -- Hibernate table-backed sequence for AbstractEntity ids (MySQL has no sequences).
 -- Hibernate seeds it with the generator's initialValue when it creates the table.
 CREATE TABLE `user_sequence` (
   `next_val` bigint DEFAULT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 INSERT INTO `user_sequence` (`next_val`) VALUES (100000);
 
@@ -39,12 +41,12 @@ CREATE TABLE `users` (
   `username` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `UKr43af9ap4edm43mmtq01oddj6` (`username`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `roles` (
   `role` enum('ROLE_ADMIN','ROLE_EDITOR','ROLE_POWER_USER','ROLE_USER') NOT NULL,
   PRIMARY KEY (`role`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `user_roles` (
   `user_id` bigint NOT NULL,
@@ -53,7 +55,7 @@ CREATE TABLE `user_roles` (
   KEY `FKaq6gmj85gm0d11gvpe4rj8l2n` (`role`),
   CONSTRAINT `FKaq6gmj85gm0d11gvpe4rj8l2n` FOREIGN KEY (`role`) REFERENCES `roles` (`role`),
   CONSTRAINT `FKhfh9dx7w3ubf1co1vdev94g3f` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `password_change_request` (
   `id` bigint NOT NULL,
@@ -69,7 +71,7 @@ CREATE TABLE `password_change_request` (
   PRIMARY KEY (`id`),
   KEY `FK2amxmsuwy0nc1cvf485x9qj5v` (`user_id`),
   CONSTRAINT `FK2amxmsuwy0nc1cvf485x9qj5v` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `role_update_requests` (
   `id` bigint NOT NULL,
@@ -88,20 +90,20 @@ CREATE TABLE `role_update_requests` (
   KEY `idx_role_update_requests_user_status` (`user_id`,`status`),
   KEY `idx_role_update_requests_status` (`status`),
   CONSTRAINT `FKrj48coy0yslp9y881v5nw9gwh` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `revoked_jwt_tokens` (
   `token_id` varchar(128) NOT NULL,
   `expires_at` datetime(6) NOT NULL,
   PRIMARY KEY (`token_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- Hibernate Envers revision table and audit tables.
 CREATE TABLE `revinfo` (
   `rev` int NOT NULL AUTO_INCREMENT,
   `revtstmp` bigint DEFAULT NULL,
   PRIMARY KEY (`rev`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `users_aud` (
   `id` bigint NOT NULL,
@@ -136,7 +138,7 @@ CREATE TABLE `users_aud` (
   `authorities_mod` bit(1) DEFAULT NULL,
   PRIMARY KEY (`rev`,`id`),
   CONSTRAINT `FKc4vk4tui2la36415jpgm9leoq` FOREIGN KEY (`rev`) REFERENCES `revinfo` (`rev`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `roles_aud` (
   `role` enum('ROLE_ADMIN','ROLE_EDITOR','ROLE_POWER_USER','ROLE_USER') NOT NULL,
@@ -144,7 +146,7 @@ CREATE TABLE `roles_aud` (
   `revtype` tinyint DEFAULT NULL,
   PRIMARY KEY (`rev`,`role`),
   CONSTRAINT `FKt0mnl3rej2p0h9gxnbalf2kdd` FOREIGN KEY (`rev`) REFERENCES `revinfo` (`rev`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `user_roles_aud` (
   `rev` int NOT NULL,
@@ -153,7 +155,7 @@ CREATE TABLE `user_roles_aud` (
   `revtype` tinyint DEFAULT NULL,
   PRIMARY KEY (`rev`,`user_id`,`role`),
   CONSTRAINT `FKox6xyy64fyq0y3dvv5ve53a0h` FOREIGN KEY (`rev`) REFERENCES `revinfo` (`rev`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `password_change_request_aud` (
   `id` bigint NOT NULL,
@@ -171,7 +173,7 @@ CREATE TABLE `password_change_request_aud` (
   `user_mod` bit(1) DEFAULT NULL,
   PRIMARY KEY (`rev`,`id`),
   CONSTRAINT `FKqdejhhymgbxkw8wpexs3krd2d` FOREIGN KEY (`rev`) REFERENCES `revinfo` (`rev`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `role_update_requests_aud` (
   `id` bigint NOT NULL,
@@ -193,7 +195,7 @@ CREATE TABLE `role_update_requests_aud` (
   `user_mod` bit(1) DEFAULT NULL,
   PRIMARY KEY (`rev`,`id`),
   CONSTRAINT `FKkrbsivukv2o1hjconqt73oxbv` FOREIGN KEY (`rev`) REFERENCES `revinfo` (`rev`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- Spring Authorization Server 1.5 JDBC tables (oauth2-authorization-schema.sql,
 -- oauth2-authorization-consent-schema.sql, oauth2-registered-client-schema.sql) as MySQL
@@ -213,14 +215,14 @@ CREATE TABLE `oauth2_registered_client` (
   `client_settings` varchar(2000) NOT NULL,
   `token_settings` varchar(2000) NOT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `oauth2_authorization_consent` (
   `registered_client_id` varchar(100) NOT NULL,
   `principal_name` varchar(200) NOT NULL,
   `authorities` varchar(1000) NOT NULL,
   PRIMARY KEY (`registered_client_id`,`principal_name`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `oauth2_authorization` (
   `id` varchar(100) NOT NULL,
@@ -257,4 +259,4 @@ CREATE TABLE `oauth2_authorization` (
   `device_code_expires_at` timestamp NULL DEFAULT NULL,
   `device_code_metadata` blob,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

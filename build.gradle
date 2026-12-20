@@ -49,6 +49,11 @@ subprojects {
     test {
         useJUnitPlatform()
         finalizedBy jacocoTestReport
+        // Lists every test result in the build log, so CI shows which tests ran or were skipped
+        testLogging {
+            events 'passed', 'skipped', 'failed'
+            exceptionFormat 'full'
+        }
     }
 
     jacocoTestReport {

@@ -4,12 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.akbo.auth.api.AuthApplication;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -20,9 +22,11 @@ import java.util.Map;
 
 /**
  * Runs the Flyway migrations against MySQL 8.0, the production database, and starts the service
- * with {@code ddl-auto=validate}. Skipped when no Docker daemon is available.
+ * with {@code ddl-auto=validate}. Skipped when no Docker daemon is available, except in CI ({@code
+ * CI=true}), where a missing daemon fails the test instead.
  */
-@Testcontainers(disabledWithoutDocker = true)
+@Testcontainers
+@EnabledIf("dockerAvailableOrCi")
 class FlywayMigrationMySqlIntegrationTest {
 
     private static final String SAS_SCHEMA_SCRIPTS =
@@ -37,6 +41,11 @@ class FlywayMigrationMySqlIntegrationTest {
     private static final MySQLContainer<?> MYSQL =
             new MySQLContainer<>("mysql:8.0").withUsername("root").withPassword("test");
 
+    static boolean dockerAvailableOrCi() {
+        return "true".equalsIgnoreCase(System.getenv("CI"))
+                || DockerClientFactory.instance().isDockerAvailable();
+    }
+
     @Test
     void emptyDatabase_runsEveryMigrationAndPassesValidation() {
         final String database = createDatabase("fresh");
@@ -46,11 +55,7 @@ class FlywayMigrationMySqlIntegrationTest {
         }
 
         final JdbcTemplate jdbc = jdbc(database);
-        assertThat(
-                        jdbc.queryForList(
-                                "select type from flyway_schema_history where version = '1'",
-                                String.class))
-                .containsExactly("SQL");
+        assertThat(historyType(database, "1")).containsExactly("SQL");
         assertNoPendingMigrations(database);
         assertThat(jdbc.queryForObject("select count(*) from roles", Integer.class)).isEqualTo(4);
         assertThat(
@@ -60,35 +65,59 @@ class FlywayMigrationMySqlIntegrationTest {
     }
 
     @Test
-    void databaseCreatedBeforeFlyway_isBaselinedAtVersionOneAndKeepsItsData() {
-        final String database = createDatabase("legacy");
-        // A pre-Flyway database: the V1 tables and data, but no schema history table.
-        final ResourceDatabasePopulator populator =
-                new ResourceDatabasePopulator(
-                        new ClassPathResource("db/migration/V1__baseline.sql"));
-        populator.execute(dataSource(database));
-        final JdbcTemplate jdbc = jdbc(database);
-        jdbc.update(
-                "insert into users (id, username, failed_login_attempts) values (42, 'kept', 0)");
+    void databaseCreatedByTheLastBuildBeforeFlyway_isBaselinedAndKeepsItsData() {
+        final String database = createDatabase("legacy_dev");
+        // A database the last pre-Flyway build created: the V1 tables, no schema history table.
+        loadScript(database, "db/migration/V1__baseline.sql");
+        jdbc(database)
+                .update(
+                        "insert into users (id, username, display_name, failed_login_attempts)"
+                                + " values (42, 'kept', 'Pen', 0)");
 
         try (ConfigurableApplicationContext context = startService(database)) {
             assertThat(context.isRunning()).isTrue();
         }
 
-        assertThat(
-                        jdbc.queryForList(
-                                "select type from flyway_schema_history where version = '1'",
-                                String.class))
-                .containsExactly("BASELINE");
+        assertThat(historyType(database, "1")).containsExactly("BASELINE");
         assertNoPendingMigrations(database);
-        assertThat(jdbc.queryForObject("select username from users where id = 42", String.class))
-                .isEqualTo("kept");
+        assertSameSchema(database, migratedReference("reference_dev"));
+        assertThat(
+                        jdbc(database)
+                                .queryForMap(
+                                        "select username, display_name from users where id = 42"))
+                .containsEntry("username", "kept")
+                .containsEntry("display_name", "Pen");
+    }
+
+    @Test
+    void databaseCreatedByRelease010_isBaselinedReconciledAndKeepsItsData() {
+        final String database = createDatabase("legacy_v010");
+        // Schema dump of a database created by release v0.1.0: no pen name columns.
+        loadScript(database, "db/fixtures/v0.1.0-schema.sql");
+        jdbc(database)
+                .update(
+                        "insert into users (id, username, failed_login_attempts)"
+                                + " values (42, 'kept', 0)");
+
+        try (ConfigurableApplicationContext context = startService(database)) {
+            assertThat(context.isRunning()).isTrue();
+        }
+
+        assertThat(historyType(database, "1")).containsExactly("BASELINE");
+        assertThat(historyType(database, "2")).containsExactly("SQL");
+        assertNoPendingMigrations(database);
+        assertSameSchema(database, migratedReference("reference_v010"));
+        assertThat(
+                        jdbc(database)
+                                .queryForMap(
+                                        "select username, display_name from users where id = 42"))
+                .containsEntry("username", "kept")
+                .containsEntry("display_name", null);
     }
 
     @Test
     void migratedSchema_matchesTheSchemaHibernateGeneratesFromTheEntities() {
-        final String migrated = createDatabase("migrated");
-        flyway(migrated).migrate();
+        final String migrated = migratedReference("migrated");
 
         final String generated = createDatabase("hibernate_generated");
         try (ConfigurableApplicationContext context =
@@ -101,16 +130,40 @@ class FlywayMigrationMySqlIntegrationTest {
             assertThat(context.isRunning()).isTrue();
         }
 
-        final List<Map<String, Object>> fromMigrations = describeSchema(migrated);
-        final List<Map<String, Object>> fromEntities = describeSchema(generated);
-        assertThat(difference(fromMigrations, fromEntities))
-                .as("only in the migrated schema (add a migration or fix the entity)")
-                .isEmpty();
-        assertThat(difference(fromEntities, fromMigrations))
-                .as("only in the schema generated from the entities (add a migration)")
-                .isEmpty();
+        assertSameSchema(migrated, generated);
         assertThat(jdbc(migrated).queryForObject("select next_val from user_sequence", Long.class))
                 .isEqualTo(100000L);
+    }
+
+    /** A new database brought to the latest version by the migrations alone. */
+    private static String migratedReference(final String name) {
+        final String database = createDatabase(name);
+        flyway(database).migrate();
+        return database;
+    }
+
+    private static void assertSameSchema(final String actual, final String expected) {
+        final List<Map<String, Object>> actualSchema = describeSchema(actual);
+        final List<Map<String, Object>> expectedSchema = describeSchema(expected);
+        assertThat(difference(actualSchema, expectedSchema))
+                .as("only in %s, not in %s", actual, expected)
+                .isEmpty();
+        assertThat(difference(expectedSchema, actualSchema))
+                .as("only in %s, not in %s", expected, actual)
+                .isEmpty();
+    }
+
+    private static List<String> historyType(final String database, final String version) {
+        return jdbc(database)
+                .queryForList(
+                        "select type from flyway_schema_history where version = ?",
+                        String.class,
+                        version);
+    }
+
+    private static void loadScript(final String database, final String classpathLocation) {
+        new ResourceDatabasePopulator(new ClassPathResource(classpathLocation))
+                .execute(dataSource(database));
     }
 
     private static ConfigurableApplicationContext startService(
@@ -142,13 +195,22 @@ class FlywayMigrationMySqlIntegrationTest {
                 .load();
     }
 
-    /** Columns, indexes and foreign keys of every table except Flyway's history table. */
+    /**
+     * Table collations, columns, indexes and foreign keys of every table except Flyway's history
+     * table.
+     */
     private static List<Map<String, Object>> describeSchema(final String database) {
         final JdbcTemplate jdbc = jdbc(database);
         final List<Map<String, Object>> description = new ArrayList<>();
         description.addAll(
                 jdbc.queryForList(
-                        "select table_name, column_name, column_type,"
+                        "select table_name, engine, table_collation from information_schema.tables"
+                            + " where table_schema = ? and table_name <> 'flyway_schema_history'"
+                            + " order by table_name",
+                        database));
+        description.addAll(
+                jdbc.queryForList(
+                        "select table_name, column_name, column_type, collation_name,"
                                 + " is_nullable, column_default, extra"
                                 + " from information_schema.columns where table_schema = ?"
                                 + " and table_name <> 'flyway_schema_history'"

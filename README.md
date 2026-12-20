@@ -128,8 +128,10 @@ docker compose up --build -d
   the MySQL health check, then Flyway creates or upgrades its tables on startup
   (see [Database migrations](#database-migrations)), and auth-api inserts the
   roles and the OAuth2 clients when they are missing. No manual SQL is needed.
-  An existing `mysql-data` volume from a build before Flyway is adopted as
-  schema version 1 on the first start; its data is kept.
+  An existing `mysql-data` volume from a build before Flyway is baselined at
+  schema version 1 on the first start, then `V2` adds the pen name columns that
+  builds before #49 did not create. Back it up first; see
+  [Database migrations](#database-migrations).
 - Signing key: with the `dev` profile, auth-api generates a JWT signing key on
   the first start at `/app/data/jwt-signing-key.pem` and keeps it in the
   `auth-data` volume, so tokens stay valid when the container is recreated.
@@ -345,8 +347,13 @@ Hibernate only validates the entities against the result (`ddl-auto=validate`) a
   Server tables).
 - A database created before Flyway (by `ddl-auto=update` and the Authorization Server schema scripts) has the `V1`
   tables but no `flyway_schema_history`. `spring.flyway.baseline-on-migrate=true` with `baseline-version=1` records
-  it as version 1 without running `V1`, then applies the later scripts. Check such a database against `V1` before the
-  first upgrade; production in particular.
+  it as version 1 without running `V1`, then applies the later scripts.
+- Baselining does not check the existing tables. A database last started by a build older than the current one can
+  miss columns: one from release v0.1.0 (production) or any build before the pen name (#49) lacks
+  `users.display_name`, `users_aud.display_name` and `users_aud.display_name_mod`.
+  `V2__reconcile_pre_flyway_schemas.sql` adds them when they are missing and does nothing otherwise.
+- Before the first Flyway deploy, back the database up and compare its schema with `V1` (the dump check in the
+  migration guide); anything other than the pen name columns needs its own fix first.
 - To change the schema, change the entity and add `V<next>__<description>.sql`; never edit a merged script.
 
 See [`docs/13_Database_Migrations_v1.md`](docs/13_Database_Migrations_v1.md) for the baseline reasoning, the
