@@ -139,6 +139,7 @@ sequenceDiagram
     L->>DB: Check credentials, register login session
     L-->>M: Redirect back to /oauth2/authorize
     M->>AS: GET /oauth2/authorize (again, with the login session cookie)
+    Note over AS: AuthorizePromptFilter: prompt=login or max_age=0 ends the<br/>session and shows /login, resuming the request without prompt
     Note over AS: ExpiredLoginSessionFilter: a session expired by a<br/>password change is logged out and sent back to /login
     AS->>DB: Save authorization with code and code_challenge
     AS-->>M: Redirect to org.akbo.albedo.novels:/oauth2redirect?code=...
@@ -265,7 +266,9 @@ flowchart LR
   `POST /user/logout` and `/oauth2/revoke`.
 - **Mobile apps:** sign in through the hosted login page with the authorization-code flow and PKCE as the public
   `albedo-mobile` client. Their tokens carry `aud=albedo-mobile` (the framework sets `aud` to the requesting
-  client's id).
+  client's id). `POST /user/logout` revokes the app's tokens but cannot end the browser's login session, so after a
+  sign-out the apps send `prompt=login` on the next authorization request to show the login form again (see the
+  README's "Authorization request parameters").
 - **Novels service:** a resource server. It fetches the signing keys from `AUTH_JWKS_URL` (auth's `/oauth2/jwks`),
   verifies the token signature (RS256), issuer (`AUTH_ISSUER`), and audience (`AUTH_AUDIENCE`), requires `exp`,
   `iss`, `aud`, `sub`, and `roles`, and authorises reader and writer actions from `ROLE_USER` and `ROLE_EDITOR`.
