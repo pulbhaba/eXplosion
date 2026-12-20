@@ -5,6 +5,7 @@ import com.akbo.auth.api.oauth.password.PasswordAuthenticationConverter;
 import com.akbo.auth.api.oauth.publicclient.PublicClientRefreshAuthenticationConverter;
 import com.akbo.auth.api.oauth.publicclient.PublicClientRefreshAuthenticationProvider;
 import com.akbo.auth.api.oauth.publicclient.PublicClientRefreshTokenGenerator;
+import com.akbo.auth.api.security.AuthorizePromptFilter;
 import com.akbo.auth.api.security.ExpiredLoginSessionFilter;
 import com.akbo.auth.api.service.TokenLogoutService;
 import com.nimbusds.jose.jwk.source.JWKSource;
@@ -97,6 +98,16 @@ public class AuthorizationServerConfiguration {
         http.addFilterBefore(
                 new ExpiredLoginSessionFilter(sessionRegistry, "/login"),
                 AbstractPreAuthenticatedProcessingFilter.class);
+
+        // prompt=login and max_age=0 end the login session and show the login page before the
+        // authorization endpoint runs; prompt=none without a session answers login_required
+        http.addFilterBefore(
+                new AuthorizePromptFilter(
+                        registeredClientRepository,
+                        sessionRegistry,
+                        authorizationServerSettings.getAuthorizationEndpoint(),
+                        "/login"),
+                ExpiredLoginSessionFilter.class);
 
         // Send unauthenticated browsers hitting /oauth2/authorize to the hosted login page
         http.exceptionHandling(

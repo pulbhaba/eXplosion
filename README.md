@@ -284,6 +284,11 @@ Mobile (public PKCE) client:
   refreshes or revokes (`POST /oauth2/revoke`) for this client, so the apps must keep it in secure storage.
 - Access tokens carry the same `roles` claim as the password grant. OIDC is not enabled, so request the `read`
   and `write` scopes, not `openid`.
+- Signing out of an app (`POST /user/logout`) revokes its tokens but cannot end the browser's hosted login session:
+  it is a bearer-token API call, and the session lives in a cookie of the browser the app opened (Android Custom Tabs
+  share it with the user's browser). The next authorization request would sign the same user in silently. After a
+  sign-out, or to switch accounts, the app adds `prompt=login` to the authorization request (see
+  [Authorization request parameters](#authorization-request-parameters)).
 - `app.auth.mobile.client-id` (env: `APP_AUTH_MOBILE_CLIENT_ID`, default: `albedo-mobile`)
 - `app.auth.mobile.redirect-uris` (env: `APP_AUTH_MOBILE_REDIRECT_URIS`, comma separated, default:
   `org.akbo.albedo.novels:/oauth2redirect`)
@@ -426,6 +431,25 @@ Authorization Server (standard endpoints, base at `/oauth2` with issuer configur
 - `/oauth2/authorize` — Authorization endpoint
 - `/oauth2/token` — Token endpoint
 - `/oauth2/jwks` — JWKS endpoint
+
+### Authorization request parameters
+
+Besides the standard OAuth 2.0 parameters, `/oauth2/authorize` honours these OpenID Connect parameters for every
+client, whether or not the `openid` scope is requested:
+
+- `prompt=login` — Ends the browser's hosted login session (the session is invalidated) and shows `/login`, even when
+  the user is already signed in. After a successful sign-in the original request continues with the same `state`,
+  `redirect_uri` and PKCE challenge, and the code is issued to the user who just signed in. The resumed request no
+  longer carries `prompt`, so it does not ask for a login again.
+- `max_age=0` — Same as `prompt=login`. Other `max_age` values are accepted but not enforced.
+- `prompt=none` — Never shows the login page. Without a login session the browser is redirected to the redirect URI
+  with `error=login_required` (and `state`). `none` combined with another value is an `invalid_request`.
+- `prompt=consent` and `prompt=select_account` are not supported; consent is not required for the Albedo clients.
+
+These parameters apply only when the `client_id` and `redirect_uri` are registered (the `redirect_uri` may be omitted
+when the client has a single one). Otherwise the request is left to the authorization endpoint, which returns its
+usual error without ending the session. `prompt=login` signs the browser out of the hosted login page, so a link to
+it from any site can do the same; the user only has to sign in again.
 
 Note: The exact well-known endpoints depend on the Authorization Server defaults and the configured issuer. Provider
 settings are built with the `app.auth.issuer` property.
