@@ -27,6 +27,10 @@ Content-Type: application/x-www-form-urlencoded
 grant_type=password&username=reader01&password=P%40ssw0rd123&scope=read%20write
 ```
 
+Without `scope` the grant gets every scope registered for the client. The password grant never grants
+`openid`, even when it is requested or registered, because it issues no ID token; the response `scope` lists
+what was granted, and refresh tokens from the grant keep working.
+
 ### Successful Response
 
 ```json
