@@ -20,10 +20,11 @@ public final class AccountFieldPolicy {
     private static final int ZERO_WIDTH_JOINER = 0x200D;
 
     /**
-     * Code points with canonical combining class 9 (virama) in Unicode 15.0, sorted. A joiner may
-     * follow one of these whatever comes next. The JDK has no public combining-class lookup, so the
-     * list is fixed here; it matches Python's {@code unicodedata.combining(c) == 9}, which
-     * albedo-novels uses.
+     * Code points with canonical combining class 9 (virama), sorted. A joiner may follow one of
+     * these whatever comes next. The JDK has no public combining-class lookup, so the list is fixed
+     * here from Unicode 15.0 data (Python's {@code unicodedata.combining(c) == 9}, which
+     * albedo-novels uses). The JVM's own character data may be older (Java 17 uses Unicode 13.0),
+     * which is why the list is kept as code points rather than looked up at run time.
      */
     private static final int[] VIRAMAS = {
         0x094D, 0x09CD, 0x0A4D, 0x0ACD, 0x0B4D, 0x0BCD, 0x0C4D, 0x0CCD, 0x0D3B, 0x0D3C, 0x0D4D,
@@ -75,13 +76,15 @@ public final class AccountFieldPolicy {
     /**
      * Returns the trimmed email address.
      *
-     * @throws BadRequestException when the value is missing, blank, too long or not an address
+     * @throws BadRequestException when the value is missing, blank, too long, not an address, or
+     *     contains any hidden character; unlike names, a zero-width joiner or non-joiner is never
+     *     allowed, because it would make a look-alike of another address
      */
     public static String emailAddress(final String value) {
         final String trimmed = value == null ? "" : value.strip();
         if (trimmed.isEmpty()
                 || trimmed.length() > EMAIL_ADDRESS_MAX_LENGTH
-                || hasDisallowedCharacter(trimmed)
+                || hasHiddenCharacter(trimmed)
                 || !EMAIL_ADDRESS.matcher(trimmed).matches()) {
             throw new BadRequestException("emailAddress must be a valid email address.");
         }
@@ -108,8 +111,8 @@ public final class AccountFieldPolicy {
 
     /**
      * Characters that would break a one-line public label or let it pass as another: control,
-     * format, surrogate, private-use and unassigned code points, and line and paragraph separators.
-     * Format characters include bidi embeddings, overrides and isolates, zero-width spaces and the
+     * format, surrogate and private-use code points, and line and paragraph separators. Format
+     * characters include bidi embeddings, overrides and isolates, zero-width spaces and the
      * byte-order mark.
      *
      * <p>The zero-width joiner (U+200D) and non-joiner (U+200C) are format characters too, but many
@@ -118,7 +121,10 @@ public final class AccountFieldPolicy {
      * emoji sequences use the joiner. A joiner is accepted when it is not the first character and
      * either the character before it is a virama, or it is a ZWJ directly after a ZWNJ that follows
      * a virama (whatever comes next); or it sits between two visible characters. Every other joiner
-     * is refused. This matches the albedo-novels rule ({@code has_disallowed_character}).
+     * is refused. This matches the albedo-novels rule ({@code has_disallowed_character}) with one
+     * difference: code points the JVM's character data does not know (Unicode 13.0 on Java 17) are
+     * not refused, and count as visible, so emoji added since then and their ZWJ sequences work.
+     * albedo-novels, on newer Unicode data, still refuses unassigned code points.
      */
     private static boolean hasDisallowedCharacter(final String value) {
         final int[] codePoints = value.codePoints().toArray();
@@ -130,13 +136,25 @@ public final class AccountFieldPolicy {
         return false;
     }
 
+    /**
+     * Strict check for values that never need a joiner, such as email addresses: any hidden code
+     * point, ZWJ and ZWNJ included, is refused.
+     */
+    private static boolean hasHiddenCharacter(final String value) {
+        return value.codePoints().anyMatch(AccountFieldPolicy::isHidden);
+    }
+
+    /**
+     * Control, format, surrogate and private-use code points, and line and paragraph separators.
+     * Unassigned code points are not included: the JVM's character data lags behind Unicode, so
+     * newer characters would otherwise be refused.
+     */
     private static boolean isHidden(final int codePoint) {
         final int type = Character.getType(codePoint);
         return type == Character.CONTROL
                 || type == Character.FORMAT
                 || type == Character.SURROGATE
                 || type == Character.PRIVATE_USE
-                || type == Character.UNASSIGNED
                 || type == Character.LINE_SEPARATOR
                 || type == Character.PARAGRAPH_SEPARATOR;
     }

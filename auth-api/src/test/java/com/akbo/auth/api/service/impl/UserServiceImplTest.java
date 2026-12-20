@@ -97,6 +97,28 @@ class UserServiceImplTest {
     }
 
     @Test
+    void createUser_existingUser_withStoredLegacyDisplayName_isReturned() {
+        // A joiner next to a space was accepted before the joiner rule was tightened
+        user.setDisplayName("Ink \u200D Pen");
+        userDto.setDisplayName("Ink \u200D Pen");
+        when(userRepository.findByUsername("testuser")).thenReturn(Optional.of(user));
+
+        UserDto result = userService.createUser(userDto);
+
+        assertEquals(1L, result.getId());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void createUser_newUser_invalidDisplayName_isRejected() {
+        userDto.setDisplayName("Ink \u200D Pen");
+        when(userRepository.findByUsername("testuser")).thenReturn(Optional.empty());
+
+        assertThrows(BadRequestException.class, () -> userService.createUser(userDto));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
     void createUser_invalidUsername_isRejected() {
         userDto.setUsername("bad/name");
         when(userRepository.findByUsername("bad/name")).thenReturn(Optional.empty());

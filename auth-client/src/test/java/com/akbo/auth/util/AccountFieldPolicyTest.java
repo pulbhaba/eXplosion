@@ -161,9 +161,35 @@ class AccountFieldPolicyTest {
     }
 
     @Test
-    void displayName_rejectsPrivateUseAndUnassignedCodePoints() {
+    void displayName_rejectsPrivateUseCodePoints() {
         assertThrows(BadRequestException.class, () -> AccountFieldPolicy.displayName("a\uE000b"));
-        assertThrows(BadRequestException.class, () -> AccountFieldPolicy.displayName("a\u0378b"));
+        assertThrows(
+                BadRequestException.class,
+                () -> AccountFieldPolicy.displayName("a\uDB80\uDC00b")); // U+F0000
+    }
+
+    @Test
+    void displayName_acceptsCharactersNewerThanTheJvmUnicodeData() {
+        // U+1FAE0 MELTING FACE (Unicode 14) is unassigned in Java 17's Unicode 13 data
+        String meltingFace = "\uD83E\uDEE0";
+        assertEquals("Ink " + meltingFace, AccountFieldPolicy.displayName("Ink " + meltingFace));
+        // U+1FAF1 U+1F3FB U+200D U+1FAF2 U+1F3FF: handshake with skin tones (Unicode 14)
+        String handshake = "\uD83E\uDEF1\uD83C\uDFFB\u200D\uD83E\uDEF2\uD83C\uDFFF";
+        assertEquals(handshake, AccountFieldPolicy.displayName(handshake));
+        // ZWJ between a person and a Unicode 14 emoji
+        String sequence = "\uD83D\uDC69\u200D\uD83E\uDEE0";
+        assertEquals(sequence, AccountFieldPolicy.displayName(sequence));
+    }
+
+    @Test
+    void displayName_rejectsAJoinerNextToASpace() {
+        // Accepted before the joiner rule was tightened; such stored values now fail on save
+        assertThrows(
+                BadRequestException.class, () -> AccountFieldPolicy.displayName("Ink \u200D Pen"));
+        assertThrows(
+                BadRequestException.class, () -> AccountFieldPolicy.displayName("Ink\u200D Pen"));
+        assertThrows(
+                BadRequestException.class, () -> AccountFieldPolicy.displayName("Ink \u200CPen"));
     }
 
     @Test
@@ -183,6 +209,31 @@ class AccountFieldPolicyTest {
         assertThrows(
                 BadRequestException.class,
                 () -> AccountFieldPolicy.personName("firstName", "x".repeat(101)));
+    }
+
+    @Test
+    void emailAddress_refusesEveryHiddenCharacterIncludingJoiners() {
+        assertThrows(
+                BadRequestException.class,
+                () -> AccountFieldPolicy.emailAddress("ab\u200Ccd@example.com"));
+        assertThrows(
+                BadRequestException.class,
+                () -> AccountFieldPolicy.emailAddress("ab\u200Dcd@example.com"));
+        assertThrows(
+                BadRequestException.class,
+                () -> AccountFieldPolicy.emailAddress("\u0915\u094D\u200D@example.com"));
+        assertThrows(
+                BadRequestException.class,
+                () -> AccountFieldPolicy.emailAddress("\u0915\u094D\u200C@example.com"));
+        assertThrows(
+                BadRequestException.class,
+                () -> AccountFieldPolicy.emailAddress("ab\u202Ecd@example.com"));
+        assertThrows(
+                BadRequestException.class,
+                () -> AccountFieldPolicy.emailAddress("ab\uE000cd@example.com"));
+        assertEquals(
+                "\u0915\u094D\u0937@example.com",
+                AccountFieldPolicy.emailAddress("\u0915\u094D\u0937@example.com"));
     }
 
     @Test
