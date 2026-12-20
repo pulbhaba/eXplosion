@@ -20,8 +20,8 @@ This repository is organized as a Gradle multi-module project.
 
 ## Key Features
 
-- Spring Boot 3.3.x, Java 17
-- OAuth2 Authorization Server (`spring-security-oauth2-authorization-server:1.3.x`)
+- Spring Boot 3.5.x, Java 17
+- OAuth2 Authorization Server (`spring-security-oauth2-authorization-server:1.5.x`, managed by the Spring Boot BOM)
 - Bearer-token JSON API under `/user/**` and `/admin/**`; `/public/**` is open
 - Token lifetimes and OAuth2 client registration configurable via properties/env vars
 - Pluggable password reset notification channels (email, SMS, log)
@@ -546,8 +546,23 @@ This project is licensed under the terms of the `LICENSE` file included in this 
       run on a newer JDK (CI runs it on JDK 21) and still compiles and tests with the JDK 17 toolchain.
 - The container image (`auth-api/Dockerfile`) builds with `eclipse-temurin:17-jdk` and runs on
   `eclipse-temurin:17-jre-alpine`, with `apk upgrade` applied to pick up Alpine security fixes.
-- Spring Boot 3.3.x baseline. Notable implications compared to older Boot 2.x line:
+- Spring Boot 3.5.x baseline. Notable implications compared to older Boot 2.x line:
     - Jakarta namespace (`jakarta.*`) for JPA/Servlet APIs.
-    - Spring Authorization Server upgraded to 1.3.x.
+    - Spring Authorization Server 1.5.x and Spring Security 6.5.x, versions managed by the Spring Boot BOM.
     - MySQL driver artifact is `com.mysql:mysql-connector-j`.
 - Tested with Gradle Wrapper as included in the repo; prefer `./gradlew` over a local Gradle install.
+
+### Upgrade notes: Spring Boot 3.3 to 3.5 (#59)
+
+- No configuration properties used by this service were renamed or removed; existing environment variables keep working.
+- Spring Boot 3.4+ enables graceful shutdown by default: on `SIGTERM` the server stops accepting requests and waits for
+  in-flight requests (up to `spring.lifecycle.timeout-per-shutdown-phase`, 30s) before exiting.
+- Spring Authorization Server 1.5 and Spring Security 6.5 keep the existing endpoints, token formats, and client
+  settings. The custom `password` grant still works but its `AuthorizationGrantType.PASSWORD` constant and
+  `OAuth2AuthorizationServerConfiguration.applyDefaultSecurity` are deprecated for removal in the next major line.
+- Hibernate 6.6 and MySQL Connector/J 9 come with the new baseline. With `spring.jpa.hibernate.ddl-auto=update`, review
+  schema changes on the first start against an existing database.
+- JUnit versions are managed by the Spring Boot BOM (JUnit 5.12); test runs need `junit-platform-launcher` on the test
+  runtime classpath, which the root `build.gradle` declares.
+- `auth-api/build.gradle` overrides Tomcat, Netty, Jackson, and BouncyCastle versions for CVE fixes; see
+  `docs/12_Security_Scanning_v1.md`.

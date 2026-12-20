@@ -40,8 +40,10 @@ subprojects {
     }
 
     dependencies {
-        testImplementation 'org.junit.jupiter:junit-jupiter-api:5.10.3'
-        testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.10.3'
+        // JUnit versions come from the Spring Boot BOM imported by each module.
+        testImplementation 'org.junit.jupiter:junit-jupiter-api'
+        testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine'
+        testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     }
 
     test {
