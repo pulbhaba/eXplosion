@@ -38,6 +38,10 @@ dependencies {
     // Database driver (artifact renamed in modern versions)
     implementation 'com.mysql:mysql-connector-j'
 
+    // Versioned schema migrations (src/main/resources/db/migration); versions managed by the Boot BOM
+    implementation 'org.flywaydb:flyway-core'
+    implementation 'org.flywaydb:flyway-mysql'
+
     // Utilities
     implementation 'org.modelmapper:modelmapper:3.2.0'
     implementation 'org.sqids:sqids:0.1.0'
@@ -50,6 +54,10 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
     testImplementation 'com.h2database:h2'
+    // MySQL migration tests; they are skipped when no Docker daemon is available
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.testcontainers:junit-jupiter'
+    testImplementation 'org.testcontainers:mysql'
 }
 
 tasks.named('test') {
