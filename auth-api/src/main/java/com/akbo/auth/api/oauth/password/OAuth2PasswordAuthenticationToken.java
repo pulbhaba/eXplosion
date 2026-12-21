@@ -3,6 +3,7 @@ package com.akbo.auth.api.oauth.password;
 import org.springframework.lang.Nullable;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationGrantAuthenticationToken;
 
 import java.util.Map;
@@ -11,6 +12,9 @@ import java.util.Map;
 public class OAuth2PasswordAuthenticationToken extends OAuth2AuthorizationGrantAuthenticationToken {
 
     private final Authentication clientPrincipal;
+
+    /** The second-step failure of this request, once the provider has decided it. */
+    private transient OAuth2AuthenticationException mfaFailure;
 
     public OAuth2PasswordAuthenticationToken(
             Authentication clientPrincipal, Map<String, Object> additionalParameters) {
@@ -27,5 +31,14 @@ public class OAuth2PasswordAuthenticationToken extends OAuth2AuthorizationGrantA
     @Override
     public Authentication getPrincipal() {
         return this.clientPrincipal;
+    }
+
+    @Nullable
+    OAuth2AuthenticationException getMfaFailure() {
+        return mfaFailure;
+    }
+
+    void setMfaFailure(final OAuth2AuthenticationException mfaFailure) {
+        this.mfaFailure = mfaFailure;
     }
 }

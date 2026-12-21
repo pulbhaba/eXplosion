@@ -197,6 +197,37 @@ class LocalUserCliTest {
     }
 
     @Test
+    void mfaReset_reportsRevokedAuthorizations() {
+        LocalUserCommand command =
+                LocalUserCommandParser.parse(
+                        new String[] {"local-user", "mfa-reset", "--username", "alice"});
+        when(commandService.resetMfa("alice"))
+                .thenReturn(new LocalUserCommandService.MfaResetSummary("alice", true, 2));
+
+        int exitCode = cli(InputStream.nullInputStream(), null).execute(command);
+
+        assertThat(exitCode).isZero();
+        assertThat(outBytes.toString(StandardCharsets.UTF_8))
+                .contains("Reset two-step sign-in for local user 'alice'")
+                .contains("revoked 2 stored authorization(s)");
+        verify(commandService).resetMfa("alice");
+    }
+
+    @Test
+    void mfaReset_withoutMfa_saysThereWasNothingToReset() {
+        LocalUserCommand command =
+                LocalUserCommandParser.parse(
+                        new String[] {"local-user", "mfa-reset", "--username", "bob"});
+        when(commandService.resetMfa("bob"))
+                .thenReturn(new LocalUserCommandService.MfaResetSummary("bob", false, 0));
+
+        int exitCode = cli(InputStream.nullInputStream(), null).execute(command);
+
+        assertThat(exitCode).isZero();
+        assertThat(outBytes.toString(StandardCharsets.UTF_8)).contains("nothing to reset");
+    }
+
+    @Test
     void enable_updatesSignInState() {
         LocalUserCommand command =
                 LocalUserCommandParser.parse(

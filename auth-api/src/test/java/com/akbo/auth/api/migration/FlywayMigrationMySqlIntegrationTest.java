@@ -56,6 +56,17 @@ class FlywayMigrationMySqlIntegrationTest {
                     "device_code_value",
                     "device_code_metadata");
 
+    /** The foreign keys of V4__add_mfa.sql, which the entities do not map. */
+    private static final String[] MFA_FOREIGN_KEYS = {
+        "alter table user_mfa add constraint fk_user_mfa_user foreign key (user_id)"
+                + " references users (id) on delete cascade",
+        "alter table user_mfa_recovery_codes add constraint fk_user_mfa_recovery_codes_user"
+                + " foreign key (user_id) references users (id) on delete cascade"
+    };
+
+    /** Base64 of 32 zero bytes: a throwaway MFA encryption key for these tests only. */
+    private static final String MFA_TEST_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+
     /** Larger than a MySQL BLOB (64 KiB), well within a MEDIUMBLOB (16 MiB). */
     private static final int LARGER_THAN_BLOB = 100 * 1024;
 
@@ -105,6 +116,7 @@ class FlywayMigrationMySqlIntegrationTest {
 
         assertThat(historyType(database, "1")).containsExactly("BASELINE");
         assertThat(historyType(database, "3")).containsExactly("SQL");
+        assertThat(historyType(database, "4")).containsExactly("SQL");
         assertNoPendingMigrations(database);
         assertSameSchema(database, migratedReference("reference_dev"));
         assertAuthorizationBlobsAreMediumBlob(database);
@@ -136,6 +148,7 @@ class FlywayMigrationMySqlIntegrationTest {
         assertThat(historyType(database, "1")).containsExactly("BASELINE");
         assertThat(historyType(database, "2")).containsExactly("SQL");
         assertThat(historyType(database, "3")).containsExactly("SQL");
+        assertThat(historyType(database, "4")).containsExactly("SQL");
         assertNoPendingMigrations(database);
         assertSameSchema(database, migratedReference("reference_v010"));
         assertAuthorizationBlobsAreMediumBlob(database);
@@ -166,6 +179,10 @@ class FlywayMigrationMySqlIntegrationTest {
         // documentation asks MySQL users to widen these columns, which V3 does. Apply the same
         // change so the comparison covers every other column.
         loadScript(generated, "db/migration/V3__widen_oauth2_authorization_blobs.sql");
+        // The MFA entities keep the account id as a plain column (no association), so Hibernate
+        // does not create the foreign keys V4 declares. Add them the same way V4 does.
+        jdbc(generated).execute(MFA_FOREIGN_KEYS[0]);
+        jdbc(generated).execute(MFA_FOREIGN_KEYS[1]);
 
         assertSameSchema(migrated, generated);
         assertThat(jdbc(migrated).queryForObject("select next_val from user_sequence", Long.class))
@@ -284,6 +301,8 @@ class FlywayMigrationMySqlIntegrationTest {
                                 "--spring.jpa.show-sql=false",
                                 "--logging.level.root=warn",
                                 "--app.auth.jwt.generate-if-missing=true",
+                                // Throwaway key; this test does not load the test profile.
+                                "--app.auth.mfa.encryption-key=" + MFA_TEST_KEY,
                                 "--app.auth.jwt.generated-key-file="
                                         + "build/test-data/migration-jwt-signing-key.pem"));
         args.addAll(List.of(extraArgs));

@@ -4,9 +4,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import com.akbo.auth.api.config.AccountLockoutProperties;
+import com.akbo.auth.api.mfa.MfaService;
+import com.akbo.auth.api.security.mfa.MfaAuthenticationSuccessEvent;
 import com.akbo.auth.dao.entity.User;
 import com.akbo.auth.dao.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,6 +35,7 @@ class AuthenticationAttemptListenerTest {
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 8, 23, 12, 0);
 
     @Mock private UserRepository userRepository;
+    @Mock private MfaService mfaService;
 
     private User user;
     private AuthenticationAttemptListener listener;
@@ -45,11 +50,14 @@ class AuthenticationAttemptListenerTest {
                 new AuthenticationAttemptListener(
                         userRepository,
                         properties,
-                        Clock.fixed(Instant.parse("2026-08-23T12:00:00Z"), ZoneOffset.UTC));
+                        Clock.fixed(Instant.parse("2026-08-23T12:00:00Z"), ZoneOffset.UTC),
+                        mfaService);
         user = new User();
         user.setUsername("alice");
         authentication = UsernamePasswordAuthenticationToken.unauthenticated("alice", "wrong");
-        when(userRepository.findByUsernameForUpdate("alice")).thenReturn(Optional.of(user));
+        lenient()
+                .when(userRepository.findByUsernameForUpdate("alice"))
+                .thenReturn(Optional.of(user));
     }
 
     @Test
@@ -99,5 +107,26 @@ class AuthenticationAttemptListenerTest {
         assertEquals(1, user.getFailedLoginAttempts());
         assertTrue(user.isAccountNonLocked());
         assertNull(user.getLockedUntil());
+    }
+
+    @Test
+    void passwordStepAloneDoesNotResetFailuresOfMfaAccount() {
+        user.setFailedLoginAttempts(2);
+        when(mfaService.isEnabled("alice")).thenReturn(true);
+
+        listener.onAuthenticationSuccess(new AuthenticationSuccessEvent(authentication));
+
+        assertEquals(2, user.getFailedLoginAttempts());
+        verify(userRepository, never()).save(user);
+    }
+
+    @Test
+    void secondStepResetsFailuresOfMfaAccount() {
+        user.setFailedLoginAttempts(2);
+
+        listener.onAuthenticationSuccess(new MfaAuthenticationSuccessEvent(authentication));
+
+        assertEquals(0, user.getFailedLoginAttempts());
+        verify(userRepository).save(user);
     }
 }

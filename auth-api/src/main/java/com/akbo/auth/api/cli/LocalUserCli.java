@@ -44,6 +44,7 @@ public class LocalUserCli {
                 case ADD -> createUser(command);
                 case ENABLE -> setEnabled(command.username(), true);
                 case DISABLE -> setEnabled(command.username(), false);
+                case MFA_RESET -> resetMfa(command.username());
                 case HELP -> out.print(LocalUserCommandParser.USAGE);
                 default -> throw new LocalUserCliException("Unsupported command.");
             }
@@ -90,6 +91,24 @@ public class LocalUserCli {
                         + " local user '"
                         + summary.username()
                         + "'.");
+    }
+
+    private void resetMfa(final String username) {
+        final LocalUserCommandService.MfaResetSummary summary = commandService.resetMfa(username);
+        if (!summary.hadMfa()) {
+            out.println(
+                    "Two-step sign-in was not set up for local user '"
+                            + summary.username()
+                            + "'; nothing to reset.");
+            return;
+        }
+        out.println(
+                "Reset two-step sign-in for local user '"
+                        + summary.username()
+                        + "' and revoked "
+                        + summary.revokedAuthorizations()
+                        + " stored authorization(s). Sign-in sessions already open on the"
+                        + " running service last until they end or the service restarts.");
     }
 
     private String readPassword(final LocalUserCommand command) {

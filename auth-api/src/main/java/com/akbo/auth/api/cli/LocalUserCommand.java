@@ -19,6 +19,7 @@ public record LocalUserCommand(
         ADD,
         ENABLE,
         DISABLE,
+        MFA_RESET,
         HELP
     }
 
