@@ -78,7 +78,15 @@ public class OAuth2PasswordAuthenticationProvider implements AuthenticationProvi
         if (passwordAuth.getFailure() != null) {
             throw passwordAuth.getFailure();
         }
+        try {
+            return issueTokens(passwordAuth);
+        } catch (OAuth2AuthenticationException ex) {
+            passwordAuth.setFailure(ex);
+            throw ex;
+        }
+    }
 
+    private Authentication issueTokens(final OAuth2PasswordAuthenticationToken passwordAuth) {
         // Validate client
         Authentication clientPrincipal = getAuthenticatedClient(passwordAuth);
         RegisteredClient registeredClient = getRegisteredClient(clientPrincipal);
@@ -102,18 +110,13 @@ public class OAuth2PasswordAuthenticationProvider implements AuthenticationProvi
                             null));
         }
 
-        // Authenticate resource owner, then the second step
-        Authentication userAuth;
-        try {
-            userAuth = authenticateResourceOwner(username, password);
-            verifySecondStep(userAuth, (String) params.get(MFA_CODE_PARAMETER));
-        } catch (OAuth2AuthenticationException ex) {
-            passwordAuth.setFailure(ex);
-            throw ex;
-        }
-
-        // Determine scopes
+        // Refuse an invalid scope before the credentials, so a request that fails anyway neither
+        // counts an attempt nor uses up a code
         Set<String> authorizedScopes = resolveScopes(registeredClient, requestedScope);
+
+        // Authenticate resource owner, then the second step
+        Authentication userAuth = authenticateResourceOwner(username, password);
+        verifySecondStep(userAuth, (String) params.get(MFA_CODE_PARAMETER));
 
         // Generate JWT access token
         Instant issuedAt = Instant.now();

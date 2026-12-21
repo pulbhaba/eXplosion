@@ -54,7 +54,9 @@ class AccountLockoutIntegrationTest {
     private static final String INVALID_GRANT = "{\"error\":\"invalid_grant\"}";
     private static final AtomicInteger ADDRESSES = new AtomicInteger();
     private static final MutableClock CLOCK =
-            new MutableClock(Instant.now().minus(Duration.ofDays(1)));
+            new MutableClock(
+                    // Whole seconds, so lockedUntil survives the database's time precision exactly
+                    Instant.now().minus(Duration.ofDays(1)).truncatedTo(ChronoUnit.SECONDS));
 
     @Autowired MockMvc mockMvc;
     @Autowired UserService userService;

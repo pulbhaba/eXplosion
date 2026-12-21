@@ -185,6 +185,29 @@ class MfaSignInIntegrationTest {
                 is(false));
     }
 
+    @Test
+    void passwordGrant_invalidScope_isRefusedBeforeTheCodeIsChecked() throws Exception {
+        Mfa mfa = enableMfa(newUser());
+        String recoveryCode = mfa.recoveryCodes().get(2);
+
+        passwordGrant(mfa.username(), PASSWORD, mfa.nextCode(), "read not-registered")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error", equalTo("invalid_scope")));
+        passwordGrant(mfa.username(), PASSWORD, recoveryCode, "not-registered")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error", equalTo("invalid_scope")));
+        assertThat(failedAttempts(mfa.username()), is(0));
+
+        // Neither the TOTP step nor the recovery code was used up
+        passwordGrant(mfa.username(), PASSWORD, mfa.nextCode())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.access_token", not(emptyOrNullString())));
+        passwordGrant(mfa.username(), PASSWORD, recoveryCode)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.access_token", not(emptyOrNullString())));
+        assertThat(failedAttempts(mfa.username()), is(0));
+    }
+
     // --- Hosted login ---
 
     @Test
@@ -485,6 +508,11 @@ class MfaSignInIntegrationTest {
 
     private org.springframework.test.web.servlet.ResultActions passwordGrant(
             String username, String password, String mfaCode) throws Exception {
+        return passwordGrant(username, password, mfaCode, "read");
+    }
+
+    private org.springframework.test.web.servlet.ResultActions passwordGrant(
+            String username, String password, String mfaCode, String scope) throws Exception {
         MockHttpServletRequestBuilder request =
                 post("/oauth2/token")
                         .with(httpBasic("test-client", "test-secret"))
@@ -493,7 +521,7 @@ class MfaSignInIntegrationTest {
                         .param("grant_type", "password")
                         .param("username", username)
                         .param("password", password)
-                        .param("scope", "read");
+                        .param("scope", scope);
         if (mfaCode != null) {
             request.param("mfa_code", mfaCode);
         }
