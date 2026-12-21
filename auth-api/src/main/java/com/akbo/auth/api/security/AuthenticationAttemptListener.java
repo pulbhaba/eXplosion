@@ -1,6 +1,8 @@
 package com.akbo.auth.api.security;
 
 import com.akbo.auth.api.config.AccountLockoutProperties;
+import com.akbo.auth.api.mfa.MfaService;
+import com.akbo.auth.api.security.mfa.MfaAuthenticationSuccessEvent;
 import com.akbo.auth.dao.entity.User;
 import com.akbo.auth.dao.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +22,7 @@ public class AuthenticationAttemptListener {
     private final UserRepository userRepository;
     private final AccountLockoutProperties properties;
     private final Clock clock;
+    private final MfaService mfaService;
 
     @EventListener
     @Transactional
@@ -28,11 +31,19 @@ public class AuthenticationAttemptListener {
         userRepository.findByUsernameForUpdate(username).ifPresent(this::recordFailure);
     }
 
+    /**
+     * Ends the failure count. For an account with MFA the password step alone does not: only the
+     * second step ({@link MfaAuthenticationSuccessEvent}) does, so wrong codes keep counting.
+     */
     @EventListener
     @Transactional
     public void onAuthenticationSuccess(AuthenticationSuccessEvent event) {
+        String username = event.getAuthentication().getName();
+        if (!(event instanceof MfaAuthenticationSuccessEvent) && mfaService.isEnabled(username)) {
+            return;
+        }
         userRepository
-                .findByUsernameForUpdate(event.getAuthentication().getName())
+                .findByUsernameForUpdate(username)
                 .ifPresent(
                         user -> {
                             user.setFailedLoginAttempts(0);

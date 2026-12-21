@@ -2,6 +2,8 @@ package com.akbo.auth.api.cli;
 
 import com.akbo.auth.dao.entity.User;
 import com.akbo.auth.dao.entity.UserRole;
+import com.akbo.auth.dao.repository.UserMfaRecoveryCodeRepository;
+import com.akbo.auth.dao.repository.UserMfaRepository;
 import com.akbo.auth.dao.repository.UserRepository;
 import com.akbo.auth.dao.repository.UserRoleRepository;
 import com.akbo.auth.dto.Role;
@@ -9,6 +11,7 @@ import com.akbo.auth.exception.BadRequestException;
 import com.akbo.auth.util.PasswordPolicy;
 import com.akbo.auth.util.UsernamePolicy;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,14 +25,23 @@ public class LocalUserCommandService {
     private final UserRepository userRepository;
     private final UserRoleRepository userRoleRepository;
     private final PasswordEncoder passwordEncoder;
+    private final UserMfaRepository userMfaRepository;
+    private final UserMfaRecoveryCodeRepository recoveryCodeRepository;
+    private final JdbcTemplate jdbcTemplate;
 
     public LocalUserCommandService(
             final UserRepository userRepository,
             final UserRoleRepository userRoleRepository,
-            final PasswordEncoder passwordEncoder) {
+            final PasswordEncoder passwordEncoder,
+            final UserMfaRepository userMfaRepository,
+            final UserMfaRecoveryCodeRepository recoveryCodeRepository,
+            final JdbcTemplate jdbcTemplate) {
         this.userRepository = userRepository;
         this.userRoleRepository = userRoleRepository;
         this.passwordEncoder = passwordEncoder;
+        this.userMfaRepository = userMfaRepository;
+        this.recoveryCodeRepository = recoveryCodeRepository;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @Transactional
@@ -76,6 +88,44 @@ public class LocalUserCommandService {
                                                 "User was not found: " + username + "."));
         user.setEnabled(enabled);
         return toSummary(userRepository.saveAndFlush(user));
+    }
+
+    /**
+     * Administrator recovery for a lost authenticator: removes the account's MFA state and recovery
+     * codes, as {@code MfaService.reset} does, and deletes every stored OAuth2 authorization of the
+     * account (refresh tokens included) in the same transaction. Works on the repositories directly
+     * so the command line needs no MFA encryption key. Hosted-login sessions live in the running
+     * service's memory and cannot be reached from here.
+     */
+    @Transactional
+    public MfaResetSummary resetMfa(final String username) {
+        validateUsername(username);
+        final User user =
+                userRepository
+                        .findByUsername(username)
+                        .orElseThrow(
+                                () ->
+                                        new LocalUserCliException(
+                                                "User was not found: " + username + "."));
+        final int deletedCodes = recoveryCodeRepository.deleteAllByUserId(user.getId());
+        final boolean hadMfa =
+                userMfaRepository
+                                .findByUserIdForUpdate(user.getId())
+                                .map(
+                                        mfa -> {
+                                            userMfaRepository.delete(mfa);
+                                            return true;
+                                        })
+                                .orElse(false)
+                        || deletedCodes > 0;
+        if (!hadMfa) {
+            return new MfaResetSummary(user.getUsername(), false, 0);
+        }
+        final int revoked =
+                jdbcTemplate.update(
+                        "DELETE FROM oauth2_authorization WHERE principal_name = ?",
+                        user.getUsername());
+        return new MfaResetSummary(user.getUsername(), true, revoked);
     }
 
     private void validateUsername(final String username) {
@@ -135,6 +185,9 @@ public class LocalUserCommandService {
     private LocalUserCliException duplicateUser(final String username) {
         return new LocalUserCliException("User already exists: " + username + ".");
     }
+
+    /** Result of {@link #resetMfa}: whether MFA was set up and how many authorizations went. */
+    public record MfaResetSummary(String username, boolean hadMfa, int revokedAuthorizations) {}
 
     public record UserSummary(String username, boolean enabled, Set<Role> roles) {
         public UserSummary {

@@ -1,6 +1,8 @@
 package com.akbo.auth.api.cli;
 
 import com.akbo.auth.dao.entity.User;
+import com.akbo.auth.dao.repository.UserMfaRecoveryCodeRepository;
+import com.akbo.auth.dao.repository.UserMfaRepository;
 import com.akbo.auth.dao.repository.UserRepository;
 import com.akbo.auth.dao.repository.UserRoleRepository;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -11,6 +13,7 @@ import org.springframework.boot.autoconfigure.security.servlet.UserDetailsServic
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -32,7 +35,16 @@ public class AuthCliConfiguration {
     public LocalUserCommandService localUserCommandService(
             final UserRepository userRepository,
             final UserRoleRepository userRoleRepository,
-            final PasswordEncoder passwordEncoder) {
-        return new LocalUserCommandService(userRepository, userRoleRepository, passwordEncoder);
+            final PasswordEncoder passwordEncoder,
+            final UserMfaRepository userMfaRepository,
+            final UserMfaRecoveryCodeRepository recoveryCodeRepository,
+            final JdbcTemplate jdbcTemplate) {
+        return new LocalUserCommandService(
+                userRepository,
+                userRoleRepository,
+                passwordEncoder,
+                userMfaRepository,
+                recoveryCodeRepository,
+                jdbcTemplate);
     }
 }

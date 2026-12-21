@@ -3,6 +3,11 @@ package com.akbo.auth.api.config;
 import static org.springframework.security.config.Customizer.withDefaults;
 import static org.springframework.security.crypto.factory.PasswordEncoderFactories.createDelegatingPasswordEncoder;
 import com.akbo.auth.api.oauth.AccountNameClaim;
+import com.akbo.auth.api.security.mfa.MfaCodeVerifier;
+import com.akbo.auth.api.security.mfa.MfaEnforcingAuthenticationProvider;
+import com.akbo.auth.api.security.mfa.MfaLoginFailureHandler;
+import com.akbo.auth.api.security.mfa.MfaLoginFilter;
+import com.akbo.auth.api.security.mfa.MfaSocialLoginSuccessHandler;
 import com.akbo.auth.api.service.UserService;
 import com.akbo.auth.api.service.impl.FederatedIdentityOAuth2UserService;
 import lombok.RequiredArgsConstructor;
@@ -13,8 +18,10 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.convert.converter.Converter;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
@@ -27,6 +34,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
@@ -42,12 +50,21 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
+import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
+import org.springframework.security.web.authentication.SimpleUrlAuthenticationFailureHandler;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.context.DelegatingSecurityContextRepository;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
-import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -117,26 +134,70 @@ public class BasicAuthWebSecurityConfiguration {
             HttpSecurity http,
             ApplicationContext context,
             UserService userService,
-            SessionRegistry sessionRegistry)
+            SessionRegistry sessionRegistry,
+            MfaCodeVerifier mfaCodeVerifier,
+            Clock clock)
             throws Exception {
-        // Form login authenticates through the chain's own manager (which also carries the JWT
-        // resource-server provider), so register the user lookup on the chain. The lookup also
-        // publishes the events that drive account lockout.
-        http.userDetailsService(username -> toPrincipal(userService.loadUserByUsername(username)));
+        // Form login and HTTP Basic authenticate through the chain's own manager (which also
+        // carries the JWT resource-server provider), so register the user lookup on the chain. The
+        // manager also publishes the events that drive account lockout. For an account with MFA a
+        // right password does not authenticate: form login continues to the code form and HTTP
+        // Basic is refused.
+        UserDetailsService accounts =
+                username -> toPrincipal(userService.loadUserByUsername(username));
+        DaoAuthenticationProvider passwordProvider =
+                new DaoAuthenticationProvider(passwordEncoder());
+        passwordProvider.setUserDetailsService(accounts);
+        http.authenticationProvider(
+                new MfaEnforcingAuthenticationProvider(passwordProvider, mfaCodeVerifier));
+
+        // One repository for form login, social login and the second step, so all three keep
+        // the signed-in context in the same place
+        SecurityContextRepository securityContextRepository =
+                new DelegatingSecurityContextRepository(
+                        new RequestAttributeSecurityContextRepository(),
+                        new HttpSessionSecurityContextRepository());
+        MfaLoginFilter mfaLoginFilter =
+                new MfaLoginFilter(
+                        mfaCodeVerifier,
+                        accounts,
+                        sessionRegistry,
+                        securityContextRepository,
+                        context,
+                        clock);
+
         http.authorizeHttpRequests(
                         requests ->
                                 requests.requestMatchers("/public/**", "/login/**", "/oauth2/**")
                                         .permitAll()
                                         .anyRequest()
                                         .authenticated())
-                // The API is stateless; CSRF protection applies only to the hosted login form
+                .securityContext(
+                        securityContext ->
+                                securityContext.securityContextRepository(
+                                        securityContextRepository))
+                // The API is stateless; CSRF protection applies only to the hosted login forms
                 .csrf(
                         csrf ->
                                 csrf.requireCsrfProtectionMatcher(
-                                        new AntPathRequestMatcher("/login", "POST")))
+                                        new OrRequestMatcher(
+                                                PathPatternRequestMatcher.withDefaults()
+                                                        .matcher(HttpMethod.POST, "/login"),
+                                                PathPatternRequestMatcher.withDefaults()
+                                                        .matcher(
+                                                                HttpMethod.POST,
+                                                                MfaLoginFilter.MFA_LOGIN_URL))))
                 .cors(withDefaults())
                 .httpBasic(withDefaults())
-                .formLogin(withDefaults())
+                .formLogin(
+                        form ->
+                                form.failureHandler(
+                                        new MfaLoginFailureHandler(
+                                                mfaLoginFilter,
+                                                new SimpleUrlAuthenticationFailureHandler(
+                                                        "/login?error"))))
+                // The second step of the hosted login, after the CSRF filter
+                .addFilterBefore(mfaLoginFilter, UsernamePasswordAuthenticationFilter.class)
                 // Track login sessions per account so a password change can end them
                 .sessionManagement(
                         session ->
@@ -154,12 +215,20 @@ public class BasicAuthWebSecurityConfiguration {
             try {
                 FederatedIdentityOAuth2UserService federatedIdentityOAuth2UserService =
                         context.getBean(FederatedIdentityOAuth2UserService.class);
+                // An account with MFA takes the same second step after the social login
                 http.oauth2Login(
                         oauth2 ->
                                 oauth2.userInfoEndpoint(
-                                        userInfo ->
-                                                userInfo.userService(
-                                                        federatedIdentityOAuth2UserService)));
+                                                userInfo ->
+                                                        userInfo.userService(
+                                                                federatedIdentityOAuth2UserService))
+                                        .successHandler(
+                                                new MfaSocialLoginSuccessHandler(
+                                                        mfaCodeVerifier,
+                                                        mfaLoginFilter,
+                                                        sessionRegistry,
+                                                        securityContextRepository,
+                                                        new SavedRequestAwareAuthenticationSuccessHandler())));
             } catch (Exception e) {
                 // Social login is enabled but the required beans are not present (e.g. missing
                 // oauth2 client config)

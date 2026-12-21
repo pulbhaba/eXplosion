@@ -46,6 +46,17 @@ class PublicEndpointRateLimitFilterTest {
         assertThat(chain.getRequest()).isSameAs(request);
     }
 
+    @Test
+    void throttlesSecondLoginStepSeparatelyFromLogin() throws Exception {
+        assertAllowed("/login/mfa", "POST");
+        assertAllowed("/login/mfa", "POST");
+        assertThat(perform("/login/mfa", "POST").getStatus()).isEqualTo(429);
+
+        // The code form itself and the first step keep their own allowance
+        assertAllowed("/login/mfa", "GET");
+        assertAllowed("/login", "POST");
+    }
+
     private void assertAllowed(String path, String method) throws Exception {
         assertThat(perform(path, method).getStatus()).isEqualTo(200);
     }

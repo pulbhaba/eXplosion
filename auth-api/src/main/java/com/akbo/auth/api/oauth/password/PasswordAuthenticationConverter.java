@@ -24,6 +24,10 @@ public class PasswordAuthenticationConverter implements AuthenticationConverter 
         putIfNotNull(additional, "username", request.getParameter("username"));
         putIfNotNull(additional, "password", request.getParameter("password"));
         putIfNotNull(additional, "scope", request.getParameter("scope"));
+        putIfNotNull(
+                additional,
+                OAuth2PasswordAuthenticationProvider.MFA_CODE_PARAMETER,
+                request.getParameter(OAuth2PasswordAuthenticationProvider.MFA_CODE_PARAMETER));
 
         Authentication clientPrincipal = SecurityContextHolder.getContext().getAuthentication();
         return new OAuth2PasswordAuthenticationToken(clientPrincipal, additional);

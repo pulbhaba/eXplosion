@@ -1,6 +1,7 @@
 package com.akbo.auth.api.oauth.password;
 
 import com.akbo.auth.api.oauth.AccountNameClaim;
+import com.akbo.auth.api.security.mfa.MfaCodeVerifier;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -25,21 +26,37 @@ import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
 
-/** AuthenticationProvider for Resource Owner Password Credentials grant (password). */
+/**
+ * AuthenticationProvider for Resource Owner Password Credentials grant (password). An account with
+ * MFA also sends a TOTP or recovery code in {@value #MFA_CODE_PARAMETER}; the password is checked
+ * first.
+ */
 public class OAuth2PasswordAuthenticationProvider implements AuthenticationProvider {
+
+    /** Token request parameter that carries the second-step code. */
+    public static final String MFA_CODE_PARAMETER = "mfa_code";
+
+    /** Error code: the account has MFA and the request has no code. */
+    public static final String MFA_REQUIRED = "mfa_required";
+
+    /** Error code: the code is wrong; counts as a failed sign-in attempt. */
+    public static final String INVALID_MFA_CODE = "invalid_mfa_code";
 
     private final AuthenticationManager authenticationManager;
     private final OAuth2AuthorizationService authorizationService;
     private final RegisteredClientRepository registeredClientRepository;
     private final JwtEncoder jwtEncoder;
     private final AuthorizationServerSettings authorizationServerSettings;
+    private final MfaCodeVerifier mfaCodeVerifier;
 
     public OAuth2PasswordAuthenticationProvider(
             AuthenticationManager authenticationManager,
             OAuth2AuthorizationService authorizationService,
             RegisteredClientRepository registeredClientRepository,
             JwtEncoder jwtEncoder,
-            AuthorizationServerSettings authorizationServerSettings) {
+            AuthorizationServerSettings authorizationServerSettings,
+            MfaCodeVerifier mfaCodeVerifier) {
+        this.mfaCodeVerifier = mfaCodeVerifier;
         this.authenticationManager = authenticationManager;
         this.authorizationService = authorizationService;
         this.registeredClientRepository = registeredClientRepository;
@@ -52,6 +69,11 @@ public class OAuth2PasswordAuthenticationProvider implements AuthenticationProvi
             throws OAuth2AuthenticationException {
         if (!(authentication instanceof OAuth2PasswordAuthenticationToken passwordAuth)) {
             return null;
+        }
+        // The provider manager offers a failed request to its parent manager too, which holds this
+        // provider as well: answer with the same error without checking or counting the code again
+        if (passwordAuth.getMfaFailure() != null) {
+            throw passwordAuth.getMfaFailure();
         }
 
         // Validate client
@@ -81,6 +103,12 @@ public class OAuth2PasswordAuthenticationProvider implements AuthenticationProvi
         Authentication userAuth =
                 authenticationManager.authenticate(
                         new UsernamePasswordAuthenticationToken(username, password));
+        try {
+            verifySecondStep(userAuth, (String) params.get(MFA_CODE_PARAMETER));
+        } catch (OAuth2AuthenticationException ex) {
+            passwordAuth.setMfaFailure(ex);
+            throw ex;
+        }
 
         // Determine scopes
         Set<String> authorizedScopes = resolveScopes(registeredClient, requestedScope);
@@ -161,6 +189,27 @@ public class OAuth2PasswordAuthenticationProvider implements AuthenticationProvi
 
         return new OAuth2AccessTokenAuthenticationToken(
                 registeredClient, clientPrincipal, accessToken, refreshToken, additionalParameters);
+    }
+
+    private void verifySecondStep(final Authentication userAuth, final String code) {
+        if (!mfaCodeVerifier.isRequired(userAuth.getName())) {
+            return;
+        }
+        if (code == null || code.isBlank()) {
+            throw new OAuth2AuthenticationException(
+                    new OAuth2Error(
+                            MFA_REQUIRED,
+                            "Two-factor authentication is required: send the code in "
+                                    + MFA_CODE_PARAMETER,
+                            null));
+        }
+        if (!mfaCodeVerifier.verify(userAuth, code)) {
+            throw new OAuth2AuthenticationException(
+                    new OAuth2Error(
+                            INVALID_MFA_CODE,
+                            "The two-factor authentication code is not valid",
+                            null));
+        }
     }
 
     @Override

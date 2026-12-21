@@ -23,6 +23,8 @@ app:
       # Local development only: generate a signing key once and keep it in
       # app.auth.jwt.generated-key-file when none is configured.
       generate-if-missing: ${AUTH_JWT_GENERATE_IF_MISSING:true}
+    # mfa.encryption-key stays unset (or empty) in development: the dev profile then uses a
+    # publicly known development key. A key that is set but invalid still fails startup.
 
 logging:
   level:

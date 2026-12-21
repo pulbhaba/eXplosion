@@ -24,6 +24,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class PublicEndpointRateLimitFilter extends OncePerRequestFilter {
     private static final String REGISTER_PATH = "/public/user/register";
     private static final String LOGIN_PATH = "/login";
+    private static final String MFA_LOGIN_PATH = "/login/mfa";
     private static final String RESET_PATH_SUFFIX = "/reset-password";
 
     private final RateLimitProperties properties;
@@ -56,6 +57,9 @@ public class PublicEndpointRateLimitFilter extends OncePerRequestFilter {
         }
         if (LOGIN_PATH.equals(path) && "POST".equalsIgnoreCase(request.getMethod())) {
             return ":login";
+        }
+        if (MFA_LOGIN_PATH.equals(path) && "POST".equalsIgnoreCase(request.getMethod())) {
+            return ":login-mfa";
         }
         if (path.startsWith("/public/user/")
                 && path.endsWith(RESET_PATH_SUFFIX)

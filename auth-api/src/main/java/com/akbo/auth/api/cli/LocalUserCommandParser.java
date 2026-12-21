@@ -16,12 +16,16 @@ public final class LocalUserCommandParser {
               java -jar auth-api.jar local-user add --username <name> [--role <role>]... [options]
               java -jar auth-api.jar local-user enable --username <name>
               java -jar auth-api.jar local-user disable --username <name>
+              java -jar auth-api.jar local-user mfa-reset --username <name>
               java -jar auth-api.jar local-user --help
 
             Commands:
-              add      Create a local account
-              enable   Allow an existing account to sign in
-              disable  Prevent an existing account from signing in
+              add        Create a local account
+              enable     Allow an existing account to sign in
+              disable    Prevent an existing account from signing in
+              mfa-reset  Turn off two-step sign-in for an account that lost its
+                         authenticator and recovery codes, and revoke its stored
+                         tokens; the user can enable it again afterwards
 
             Options for add:
               --username <name>     Required
@@ -33,7 +37,7 @@ public final class LocalUserCommandParser {
               --password-stdin      Read the password from the first line of stdin
               Omit --password-stdin to enter the password at an interactive console prompt
 
-            Options for enable and disable:
+            Options for enable, disable and mfa-reset:
               --username <name>     Required
 
             Passwords are never accepted as command-line arguments.
@@ -66,6 +70,10 @@ public final class LocalUserCommandParser {
             case "add" -> parseAdd(Arrays.copyOfRange(args, 2, args.length));
             case "enable" -> parseToggle(command, Arrays.copyOfRange(args, 2, args.length), true);
             case "disable" -> parseToggle(command, Arrays.copyOfRange(args, 2, args.length), false);
+            case "mfa-reset" ->
+                    usernameCommand(
+                            LocalUserCommand.Action.MFA_RESET,
+                            parseUsername(command, Arrays.copyOfRange(args, 2, args.length)));
             default ->
                     throw new LocalUserCliException("Unknown local-user command: " + command + ".");
         };
@@ -144,6 +152,13 @@ public final class LocalUserCommandParser {
 
     private static LocalUserCommand parseToggle(
             final String command, final String[] args, final boolean enabled) {
+        return usernameCommand(
+                enabled ? LocalUserCommand.Action.ENABLE : LocalUserCommand.Action.DISABLE,
+                parseUsername(command, args));
+    }
+
+    /** Parses the arguments of a command that takes only {@code --username}. */
+    private static String parseUsername(final String command, final String[] args) {
         String username = null;
         for (int index = 0; index < args.length; index++) {
             final String argument = args[index];
@@ -163,14 +178,19 @@ public final class LocalUserCommandParser {
         if (username == null || username.isBlank()) {
             throw new LocalUserCliException("--username is required.");
         }
+        return username;
+    }
+
+    private static LocalUserCommand usernameCommand(
+            final LocalUserCommand.Action action, final String username) {
         return new LocalUserCommand(
-                enabled ? LocalUserCommand.Action.ENABLE : LocalUserCommand.Action.DISABLE,
+                action,
                 username,
                 Set.of(),
                 null,
                 null,
                 null,
-                enabled,
+                action != LocalUserCommand.Action.DISABLE,
                 false);
     }
 

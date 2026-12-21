@@ -4,7 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.akbo.auth.api.cli.LocalUserCommandService.UserSummary;
 import com.akbo.auth.dao.entity.User;
+import com.akbo.auth.dao.entity.UserMfa;
+import com.akbo.auth.dao.entity.UserMfaRecoveryCode;
 import com.akbo.auth.dao.entity.UserRole;
+import com.akbo.auth.dao.repository.UserMfaRecoveryCodeRepository;
+import com.akbo.auth.dao.repository.UserMfaRepository;
 import com.akbo.auth.dao.repository.UserRepository;
 import com.akbo.auth.dto.Role;
 import org.junit.jupiter.api.Test;
@@ -13,6 +17,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.web.context.WebApplicationContext;
@@ -33,6 +38,9 @@ class LocalUserCommandServiceIntegrationTest {
     @Autowired UserRepository userRepository;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired ApplicationContext applicationContext;
+    @Autowired UserMfaRepository userMfaRepository;
+    @Autowired UserMfaRecoveryCodeRepository recoveryCodeRepository;
+    @Autowired JdbcTemplate jdbcTemplate;
 
     @Test
     void cliContext_isNotAWebApplication() {
@@ -167,5 +175,56 @@ class LocalUserCommandServiceIntegrationTest {
         assertThatThrownBy(() -> commandService.setEnabled("missing-user", false))
                 .isInstanceOf(LocalUserCliException.class)
                 .hasMessageContaining("not found");
+    }
+
+    @Test
+    void resetMfa_removesMfaStateAndCodesAndRevokesStoredAuthorizations() {
+        commandService.addUser("cli-mfa", PASSWORD, Set.of(), null, null, null, true);
+        Long userId = userRepository.findByUsername("cli-mfa").orElseThrow().getId();
+        UserMfa mfa = new UserMfa(userId);
+        mfa.setSecret("encrypted");
+        mfa.setEnabled(true);
+        userMfaRepository.saveAndFlush(mfa);
+        recoveryCodeRepository.saveAndFlush(new UserMfaRecoveryCode(userId, "a".repeat(64)));
+        insertAuthorization("cli-mfa-authorization", "cli-mfa");
+        insertAuthorization("other-authorization", "someone-else");
+
+        LocalUserCommandService.MfaResetSummary summary = commandService.resetMfa("cli-mfa");
+
+        assertThat(summary.hadMfa()).isTrue();
+        assertThat(summary.revokedAuthorizations()).isEqualTo(1);
+        assertThat(userMfaRepository.findById(userId)).isEmpty();
+        assertThat(recoveryCodeRepository.countByUserIdAndUsedAtIsNull(userId)).isZero();
+        assertThat(authorizationCount("cli-mfa")).isZero();
+        assertThat(authorizationCount("someone-else")).isEqualTo(1);
+    }
+
+    @Test
+    void resetMfa_withoutMfaChangesNothingAndRejectsMissingUser() {
+        commandService.addUser("cli-no-mfa", PASSWORD, Set.of(), null, null, null, true);
+        insertAuthorization("cli-no-mfa-authorization", "cli-no-mfa");
+
+        LocalUserCommandService.MfaResetSummary summary = commandService.resetMfa("cli-no-mfa");
+
+        assertThat(summary.hadMfa()).isFalse();
+        assertThat(authorizationCount("cli-no-mfa")).isEqualTo(1);
+        assertThatThrownBy(() -> commandService.resetMfa("missing-user"))
+                .isInstanceOf(LocalUserCliException.class)
+                .hasMessageContaining("not found");
+    }
+
+    private void insertAuthorization(final String id, final String principal) {
+        jdbcTemplate.update(
+                "insert into oauth2_authorization (id, registered_client_id, principal_name,"
+                        + " authorization_grant_type) values (?, 'client', ?, 'password')",
+                id,
+                principal);
+    }
+
+    private int authorizationCount(final String principal) {
+        return jdbcTemplate.queryForObject(
+                "select count(*) from oauth2_authorization where principal_name = ?",
+                Integer.class,
+                principal);
     }
 }

@@ -7,6 +7,7 @@ import com.akbo.auth.api.oauth.publicclient.PublicClientRefreshAuthenticationPro
 import com.akbo.auth.api.oauth.publicclient.PublicClientRefreshTokenGenerator;
 import com.akbo.auth.api.security.AuthorizePromptFilter;
 import com.akbo.auth.api.security.ExpiredLoginSessionFilter;
+import com.akbo.auth.api.security.mfa.MfaCodeVerifier;
 import com.akbo.auth.api.service.TokenLogoutService;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
@@ -295,13 +296,15 @@ public class AuthorizationServerConfiguration {
             final OAuth2AuthorizationService authorizationService,
             final RegisteredClientRepository registeredClientRepository,
             final org.springframework.security.oauth2.jwt.JwtEncoder jwtEncoder,
-            final AuthorizationServerSettings authorizationServerSettings) {
+            final AuthorizationServerSettings authorizationServerSettings,
+            final MfaCodeVerifier mfaCodeVerifier) {
         return new OAuth2PasswordAuthenticationProvider(
                 authenticationManager,
                 authorizationService,
                 registeredClientRepository,
                 jwtEncoder,
-                authorizationServerSettings);
+                authorizationServerSettings,
+                mfaCodeVerifier);
     }
 
     private static MediaTypeRequestMatcher createHtmlRequestMatcher() {

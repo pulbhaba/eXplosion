@@ -75,6 +75,28 @@ class LocalUserCommandParserTest {
     }
 
     @Test
+    void mfaReset_parsesUsernameAndRejectsOtherArguments() {
+        LocalUserCommand reset =
+                LocalUserCommandParser.parse(
+                        new String[] {"local-user", "mfa-reset", "--username", "alice"});
+
+        assertThat(reset.action()).isEqualTo(LocalUserCommand.Action.MFA_RESET);
+        assertThat(reset.username()).isEqualTo("alice");
+        assertThatThrownBy(
+                        () ->
+                                LocalUserCommandParser.parse(
+                                        new String[] {"local-user", "mfa-reset"}))
+                .isInstanceOf(LocalUserCliException.class)
+                .hasMessageContaining("--username is required");
+        assertThatThrownBy(
+                        () ->
+                                LocalUserCommandParser.parse(
+                                        new String[] {"local-user", "mfa-reset", "alice"}))
+                .isInstanceOf(LocalUserCliException.class)
+                .hasMessageContaining("positional");
+    }
+
+    @Test
     void help_isAvailableWithoutCommandOptions() {
         assertThat(LocalUserCommandParser.parse(new String[] {"local-user"}).action())
                 .isEqualTo(LocalUserCommand.Action.HELP);
