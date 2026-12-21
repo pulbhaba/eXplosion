@@ -20,6 +20,11 @@ import java.net.URI;
  * behind a proxy on another port (for example {@code https://auth.example:8443}) the browser was
  * sent to port 443. When {@code app.auth.issuer} is {@code https} with an explicit port, the valve
  * uses that port instead. Forwarded host and port headers stay ignored; other issuers keep 443.
+ *
+ * <p>The port applies to every request forwarded as HTTPS, including those through another trusted
+ * proxy on 443 (the frontend's {@code /api} proxy). That path only serves token and API calls,
+ * which do not redirect; its redirects would also lack the stripped {@code /api} prefix, so the
+ * browser-facing flows (authorize, login, MFA) belong on the issuer's origin anyway.
  */
 @Slf4j
 @Configuration
