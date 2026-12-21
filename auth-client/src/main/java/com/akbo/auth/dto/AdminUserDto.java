@@ -23,6 +23,9 @@ public class AdminUserDto {
     /** Whether sign-in is currently blocked by the failed-login lockout. */
     private boolean locked;
 
+    /** Whether the account has two-step sign-in (TOTP MFA) enabled. */
+    private boolean mfaEnabled;
+
     private LocalDateTime createdTime;
     private LocalDateTime lastUpdatedTime;
 }

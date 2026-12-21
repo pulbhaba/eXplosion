@@ -22,7 +22,9 @@ import java.util.OptionalLong;
 /**
  * {@link MfaService} backed by the {@code user_mfa} and {@code user_mfa_recovery_codes} tables.
  * Every change to an account's MFA state locks its {@code user_mfa} row, so two requests cannot
- * accept the same TOTP step or consume the same recovery code.
+ * accept the same TOTP step or consume the same recovery code. Starting a setup and resetting lock
+ * the account row first (always before the {@code user_mfa} row), as the {@code user_mfa} row may
+ * not exist yet.
  */
 public class MfaServiceImpl implements MfaService {
 
@@ -90,7 +92,9 @@ public class MfaServiceImpl implements MfaService {
     @Override
     @Transactional
     public MfaSetup startSetup(final String username) {
-        Long userId = requireUserId(username);
+        // The account row lock serialises setups of one account: without it two first-time setups
+        // would both find no user_mfa row and the second insert would fail on the primary key
+        Long userId = lockUserId(username);
         UserMfa mfa =
                 userMfaRepository
                         .findByUserIdForUpdate(userId)
@@ -173,10 +177,13 @@ public class MfaServiceImpl implements MfaService {
 
     @Override
     @Transactional
-    public void reset(final String username) {
-        Long userId = requireUserId(username);
+    public boolean reset(final String username) {
+        Long userId = lockUserId(username);
+        Optional<UserMfa> mfa = userMfaRepository.findByUserIdForUpdate(userId);
         recoveryCodeRepository.deleteAllByUserId(userId);
-        userMfaRepository.findByUserIdForUpdate(userId).ifPresent(userMfaRepository::delete);
+        mfa.ifPresent(userMfaRepository::delete);
+        return mfa.map(state -> state.isEnabled() || state.getPendingSecret() != null)
+                .orElse(false);
     }
 
     /**
@@ -247,6 +254,17 @@ public class MfaServiceImpl implements MfaService {
             return Optional.empty();
         }
         return userRepository.findByUsername(username).map(User::getId);
+    }
+
+    /** The account id, after locking the account row until the transaction ends. */
+    private Long lockUserId(final String username) {
+        if (username == null) {
+            throw new NotFoundException(ACCOUNT_NOT_FOUND);
+        }
+        return userRepository
+                .findByUsernameForUpdate(username)
+                .map(User::getId)
+                .orElseThrow(() -> new NotFoundException(ACCOUNT_NOT_FOUND));
     }
 
     private Long requireUserId(final String username) {

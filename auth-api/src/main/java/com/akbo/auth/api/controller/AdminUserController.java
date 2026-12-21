@@ -57,6 +57,13 @@ public class AdminUserController {
         return ok(adminUserService.revokeRole(authentication.getName(), username, role));
     }
 
+    /** Removes the account's two-step sign-in, for a user who lost their authenticator. */
+    @DeleteMapping("{username}/mfa")
+    public ResponseEntity<AdminUserDto> resetMfa(
+            @PathVariable("username") final String username, final Authentication authentication) {
+        return ok(adminUserService.resetMfa(authentication.getName(), username));
+    }
+
     @PutMapping("{username}/enabled")
     public ResponseEntity<AdminUserDto> setEnabled(
             @PathVariable("username") final String username,

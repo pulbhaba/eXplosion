@@ -14,8 +14,6 @@ import com.akbo.auth.dao.repository.UserRepository;
 import com.akbo.auth.dto.Role;
 import com.akbo.auth.dto.UserDto;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -59,22 +57,6 @@ class MobilePkceIntegrationTest {
     @Autowired UserRepository userRepository;
     @Autowired RegisteredClientRepository registeredClientRepository;
     @Autowired org.springframework.security.core.session.SessionRegistry sessionRegistry;
-
-    private static java.util.TimeZone originalTimeZone;
-
-    // Lockout stores lockedUntil in UTC but User#isAccountNonLocked compares it with the system
-    // zone's local time, so a non-UTC JVM sees the lock as already expired. Pin UTC here until
-    // that is fixed in the lockout feature.
-    @BeforeAll
-    static void useUtc() {
-        originalTimeZone = java.util.TimeZone.getDefault();
-        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
-    }
-
-    @AfterAll
-    static void restoreTimeZone() {
-        java.util.TimeZone.setDefault(originalTimeZone);
-    }
 
     @BeforeEach
     void createUser() {

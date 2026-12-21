@@ -25,8 +25,6 @@ import com.akbo.auth.dao.repository.UserRepository;
 import com.akbo.auth.dto.Role;
 import com.akbo.auth.dto.UserDto;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -55,7 +53,6 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TimeZone;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -81,30 +78,13 @@ class MfaSignInIntegrationTest {
     @Autowired SessionRegistry sessionRegistry;
     @Autowired ObjectMapper objectMapper;
 
-    /**
-     * Stopped application clock, so the TOTP step cannot move while a test runs. It starts at the
-     * real time because the account lock check compares with the system time.
-     */
+    /** Stopped application clock, so the TOTP step cannot move while a test runs. */
     private static final Clock CLOCK = Clock.fixed(Instant.now(), ZoneOffset.UTC);
 
     @TestBean Clock clock;
 
     static Clock clock() {
         return CLOCK;
-    }
-
-    private static TimeZone originalTimeZone;
-
-    // See MobilePkceIntegrationTest: lockout compares times in the system zone
-    @BeforeAll
-    static void useUtc() {
-        originalTimeZone = TimeZone.getDefault();
-        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
-    }
-
-    @AfterAll
-    static void restoreTimeZone() {
-        TimeZone.setDefault(originalTimeZone);
     }
 
     // --- Password grant ---
@@ -203,6 +183,29 @@ class MfaSignInIntegrationTest {
         assertThat(
                 userRepository.findByUsername(mfa.username()).orElseThrow().getAccountNonLocked(),
                 is(false));
+    }
+
+    @Test
+    void passwordGrant_invalidScope_isRefusedBeforeTheCodeIsChecked() throws Exception {
+        Mfa mfa = enableMfa(newUser());
+        String recoveryCode = mfa.recoveryCodes().get(2);
+
+        passwordGrant(mfa.username(), PASSWORD, mfa.nextCode(), "read not-registered")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error", equalTo("invalid_scope")));
+        passwordGrant(mfa.username(), PASSWORD, recoveryCode, "not-registered")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error", equalTo("invalid_scope")));
+        assertThat(failedAttempts(mfa.username()), is(0));
+
+        // Neither the TOTP step nor the recovery code was used up
+        passwordGrant(mfa.username(), PASSWORD, mfa.nextCode())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.access_token", not(emptyOrNullString())));
+        passwordGrant(mfa.username(), PASSWORD, recoveryCode)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.access_token", not(emptyOrNullString())));
+        assertThat(failedAttempts(mfa.username()), is(0));
     }
 
     // --- Hosted login ---
@@ -505,6 +508,11 @@ class MfaSignInIntegrationTest {
 
     private org.springframework.test.web.servlet.ResultActions passwordGrant(
             String username, String password, String mfaCode) throws Exception {
+        return passwordGrant(username, password, mfaCode, "read");
+    }
+
+    private org.springframework.test.web.servlet.ResultActions passwordGrant(
+            String username, String password, String mfaCode, String scope) throws Exception {
         MockHttpServletRequestBuilder request =
                 post("/oauth2/token")
                         .with(httpBasic("test-client", "test-secret"))
@@ -513,7 +521,7 @@ class MfaSignInIntegrationTest {
                         .param("grant_type", "password")
                         .param("username", username)
                         .param("password", password)
-                        .param("scope", "read");
+                        .param("scope", scope);
         if (mfaCode != null) {
             request.param("mfa_code", mfaCode);
         }

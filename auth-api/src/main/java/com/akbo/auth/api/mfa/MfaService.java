@@ -60,6 +60,11 @@ public interface MfaService {
      */
     boolean verify(String username, String code);
 
-    /** Removes MFA from the account entirely (administrator recovery); does nothing without MFA. */
-    void reset(String username);
+    /**
+     * Removes MFA from the account entirely (administrator recovery): the secret, a pending setup
+     * and every recovery code. Does nothing without MFA.
+     *
+     * @return whether the account had MFA enabled or a setup pending
+     */
+    boolean reset(String username);
 }

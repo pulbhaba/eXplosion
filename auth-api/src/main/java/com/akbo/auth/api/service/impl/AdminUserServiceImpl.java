@@ -1,10 +1,13 @@
 package com.akbo.auth.api.service.impl;
 
+import com.akbo.auth.api.mfa.MfaService;
 import com.akbo.auth.api.service.AdminUserService;
 import com.akbo.auth.dao.entity.RoleUpdateRequest;
 import com.akbo.auth.dao.entity.User;
+import com.akbo.auth.dao.entity.UserMfa;
 import com.akbo.auth.dao.entity.UserRole;
 import com.akbo.auth.dao.repository.RoleUpdateRequestRepository;
+import com.akbo.auth.dao.repository.UserMfaRepository;
 import com.akbo.auth.dao.repository.UserRepository;
 import com.akbo.auth.dao.repository.UserRoleRepository;
 import com.akbo.auth.dto.AdminUserDto;
@@ -52,10 +55,18 @@ public class AdminUserServiceImpl implements AdminUserService {
             "The last enabled administrator cannot lose ROLE_ADMIN.";
     private static final String LAST_ADMIN_DISABLE =
             "The last enabled administrator cannot be disabled.";
+    private static final String OWN_MFA_RESET =
+            "Administrators cannot reset their own two-step sign-in; turn it off in the account"
+                    + " settings.";
+    private static final String MFA_NOT_SET_UP =
+            "Two-step sign-in is not enabled for this account.";
 
     private final UserRepository userRepository;
     private final UserRoleRepository userRoleRepository;
     private final RoleUpdateRequestRepository roleUpdateRequestRepository;
+    private final UserMfaRepository userMfaRepository;
+    private final MfaService mfaService;
+    private final CredentialRevocation credentialRevocation;
     private final Clock clock;
 
     @Override
@@ -83,8 +94,14 @@ public class AdminUserServiceImpl implements AdminUserService {
                 userRepository.findAll(
                         matching(search, roleFilter, enabled),
                         PageRequest.of(page, size, Sort.by(Sort.Order.asc("username"))));
+        // One query for the MFA state of the whole page rather than one per account
+        final List<Long> ids = users.getContent().stream().map(User::getId).toList();
+        final Set<Long> withMfa =
+                ids.isEmpty() ? Set.of() : userMfaRepository.findEnabledUserIds(ids);
         return new AdminUserPageDto(
-                users.getContent().stream().map(AdminUserServiceImpl::mapToDto).toList(),
+                users.getContent().stream()
+                        .map(user -> mapToDto(user, withMfa.contains(user.getId())))
+                        .toList(),
                 users.getTotalElements(),
                 page,
                 size);
@@ -93,7 +110,9 @@ public class AdminUserServiceImpl implements AdminUserService {
     @Override
     @Transactional(readOnly = true)
     public AdminUserDto getUser(final String username) {
-        return mapToDto(userRepository.findByUsername(username).orElseThrow(this::accountNotFound));
+        final User user =
+                userRepository.findByUsername(username).orElseThrow(this::accountNotFound);
+        return mapToDto(user, mfaEnabled(user));
     }
 
     @Override
@@ -121,7 +140,7 @@ public class AdminUserServiceImpl implements AdminUserService {
                 role,
                 changed,
                 resolved);
-        return mapToDto(user);
+        return mapToDto(user, mfaEnabled(user));
     }
 
     @Override
@@ -147,7 +166,7 @@ public class AdminUserServiceImpl implements AdminUserService {
                 username,
                 role,
                 changed);
-        return mapToDto(user);
+        return mapToDto(user, mfaEnabled(user));
     }
 
     @Override
@@ -175,7 +194,46 @@ public class AdminUserServiceImpl implements AdminUserService {
                 username,
                 enabled ? "enable" : "disable",
                 changed);
-        return mapToDto(user);
+        return mapToDto(user, mfaEnabled(user));
+    }
+
+    /**
+     * Removes the account's MFA (secret, pending setup, recovery codes) for a user who lost their
+     * authenticator and recovery codes. In one transaction with the removal, every stored OAuth2
+     * authorization (refresh tokens) of the account is deleted; its login sessions end once that
+     * has committed. A pending second sign-in step of the account cannot complete afterwards, as
+     * the account no longer has MFA. An administrator's own MFA goes through the self-service
+     * disable, which asks for the password and a code.
+     */
+    @Override
+    public AdminUserDto resetMfa(final String adminUsername, final String username) {
+        // Revoke under the stored name: the lookup may ignore case, the revocation does not
+        final String target =
+                userRepository
+                        .findByUsername(username)
+                        .map(User::getUsername)
+                        .orElseThrow(this::accountNotFound);
+        final CredentialRevocation.Outcome<AdminUserDto> outcome =
+                credentialRevocation.changeThenRevoke(
+                        target,
+                        () -> {
+                            final User user = loadForUpdate(target);
+                            if (user.getUsername().equalsIgnoreCase(adminUsername)) {
+                                throw new ConflictException(OWN_MFA_RESET);
+                            }
+                            if (!mfaService.reset(user.getUsername())) {
+                                throw new ConflictException(MFA_NOT_SET_UP);
+                            }
+                            return mapToDto(user, false);
+                        });
+        log.info(
+                "User management: admin={} target={} action=reset-mfa revokedAuthorizations={}"
+                        + " expiredSessions={}",
+                adminUsername,
+                target,
+                outcome.result().revokedAuthorizations(),
+                outcome.result().expiredSessions());
+        return outcome.value();
     }
 
     /**
@@ -305,7 +363,11 @@ public class AdminUserServiceImpl implements AdminUserService {
         return value == null || value.isBlank();
     }
 
-    private static AdminUserDto mapToDto(final User user) {
+    private boolean mfaEnabled(final User user) {
+        return userMfaRepository.findById(user.getId()).map(UserMfa::isEnabled).orElse(false);
+    }
+
+    private AdminUserDto mapToDto(final User user, final boolean mfaEnabled) {
         final AdminUserDto dto = new AdminUserDto();
         dto.setId(user.getId());
         dto.setUsername(user.getUsername());
@@ -321,7 +383,8 @@ public class AdminUserServiceImpl implements AdminUserService {
                                 .sorted(Comparator.comparing(Role::name))
                                 .toList());
         dto.setEnabled(user.isEnabled());
-        dto.setLocked(!user.isAccountNonLocked());
+        dto.setLocked(user.isLockedAt(LocalDateTime.now(clock)));
+        dto.setMfaEnabled(mfaEnabled);
         dto.setCreatedTime(user.getCreatedTime());
         dto.setLastUpdatedTime(user.getLastUpdatedTime());
         return dto;

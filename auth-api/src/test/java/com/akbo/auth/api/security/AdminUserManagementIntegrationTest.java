@@ -145,6 +145,7 @@ class AdminUserManagementIntegrationTest {
                 .andExpect(jsonPath("$.items[0].roles", contains("ROLE_ADMIN")))
                 .andExpect(jsonPath("$.items[0].enabled", equalTo(true)))
                 .andExpect(jsonPath("$.items[0].locked", equalTo(false)))
+                .andExpect(jsonPath("$.items[0].mfaEnabled", equalTo(false)))
                 .andExpect(jsonPath("$.items[0].createdTime", not(emptyOrNullString())))
                 .andExpect(jsonPath("$.items[0].password").doesNotExist())
                 .andExpect(jsonPath("$.items[0].authorities").doesNotExist());
@@ -274,6 +275,7 @@ class AdminUserManagementIntegrationTest {
                 .andExpect(jsonPath("$.username", equalTo(READER)))
                 .andExpect(jsonPath("$.roles", contains("ROLE_USER")))
                 .andExpect(jsonPath("$.enabled", equalTo(true)))
+                .andExpect(jsonPath("$.mfaEnabled", equalTo(false)))
                 .andExpect(jsonPath("$.password").doesNotExist());
     }
 
@@ -287,6 +289,7 @@ class AdminUserManagementIntegrationTest {
                         get("/admin/users/{username}", nobody),
                         put("/admin/users/{username}/roles/ROLE_EDITOR", nobody),
                         delete("/admin/users/{username}/roles/ROLE_EDITOR", nobody),
+                        delete("/admin/users/{username}/mfa", nobody),
                         put("/admin/users/{username}/enabled", nobody)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"enabled\":false}"))) {
@@ -608,6 +611,7 @@ class AdminUserManagementIntegrationTest {
                 get("/admin/users/{username}", READER),
                 put("/admin/users/{username}/roles/ROLE_ADMIN", READER),
                 delete("/admin/users/{username}/roles/ROLE_USER", READER),
+                delete("/admin/users/{username}/mfa", READER),
                 put("/admin/users/{username}/enabled", EDITOR)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"enabled\":false}"));

@@ -13,8 +13,10 @@ public class OAuth2PasswordAuthenticationToken extends OAuth2AuthorizationGrantA
 
     private final Authentication clientPrincipal;
 
-    /** The second-step failure of this request, once the provider has decided it. */
-    private transient OAuth2AuthenticationException mfaFailure;
+    /**
+     * The failure of this request (credentials or second step), once the provider has decided it.
+     */
+    private transient OAuth2AuthenticationException failure;
 
     public OAuth2PasswordAuthenticationToken(
             Authentication clientPrincipal, Map<String, Object> additionalParameters) {
@@ -34,11 +36,11 @@ public class OAuth2PasswordAuthenticationToken extends OAuth2AuthorizationGrantA
     }
 
     @Nullable
-    OAuth2AuthenticationException getMfaFailure() {
-        return mfaFailure;
+    OAuth2AuthenticationException getFailure() {
+        return failure;
     }
 
-    void setMfaFailure(final OAuth2AuthenticationException mfaFailure) {
-        this.mfaFailure = mfaFailure;
+    void setFailure(final OAuth2AuthenticationException failure) {
+        this.failure = failure;
     }
 }

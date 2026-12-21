@@ -4,8 +4,10 @@ import com.akbo.auth.api.oauth.AccountNameClaim;
 import com.akbo.auth.api.security.mfa.MfaCodeVerifier;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
+import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.core.*;
@@ -71,11 +73,20 @@ public class OAuth2PasswordAuthenticationProvider implements AuthenticationProvi
             return null;
         }
         // The provider manager offers a failed request to its parent manager too, which holds this
-        // provider as well: answer with the same error without checking or counting the code again
-        if (passwordAuth.getMfaFailure() != null) {
-            throw passwordAuth.getMfaFailure();
+        // provider as well: answer with the same error without checking or counting the password
+        // or the code again, so one request is one attempt
+        if (passwordAuth.getFailure() != null) {
+            throw passwordAuth.getFailure();
         }
+        try {
+            return issueTokens(passwordAuth);
+        } catch (OAuth2AuthenticationException ex) {
+            passwordAuth.setFailure(ex);
+            throw ex;
+        }
+    }
 
+    private Authentication issueTokens(final OAuth2PasswordAuthenticationToken passwordAuth) {
         // Validate client
         Authentication clientPrincipal = getAuthenticatedClient(passwordAuth);
         RegisteredClient registeredClient = getRegisteredClient(clientPrincipal);
@@ -99,19 +110,13 @@ public class OAuth2PasswordAuthenticationProvider implements AuthenticationProvi
                             null));
         }
 
-        // Authenticate resource owner
-        Authentication userAuth =
-                authenticationManager.authenticate(
-                        new UsernamePasswordAuthenticationToken(username, password));
-        try {
-            verifySecondStep(userAuth, (String) params.get(MFA_CODE_PARAMETER));
-        } catch (OAuth2AuthenticationException ex) {
-            passwordAuth.setMfaFailure(ex);
-            throw ex;
-        }
-
-        // Determine scopes
+        // Refuse an invalid scope before the credentials, so a request that fails anyway neither
+        // counts an attempt nor uses up a code
         Set<String> authorizedScopes = resolveScopes(registeredClient, requestedScope);
+
+        // Authenticate resource owner, then the second step
+        Authentication userAuth = authenticateResourceOwner(username, password);
+        verifySecondStep(userAuth, (String) params.get(MFA_CODE_PARAMETER));
 
         // Generate JWT access token
         Instant issuedAt = Instant.now();
@@ -189,6 +194,24 @@ public class OAuth2PasswordAuthenticationProvider implements AuthenticationProvi
 
         return new OAuth2AccessTokenAuthenticationToken(
                 registeredClient, clientPrincipal, accessToken, refreshToken, additionalParameters);
+    }
+
+    /**
+     * Checks the username and password. Any refusal (wrong password, unknown, locked or disabled
+     * account) is the same {@code invalid_grant} error (RFC 6749 section 5.2) with no description,
+     * so the response never tells a locked account from a wrong password.
+     */
+    private Authentication authenticateResourceOwner(final String username, final String password) {
+        try {
+            return authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(username, password));
+        } catch (InternalAuthenticationServiceException ex) {
+            // Not a refusal of the credentials (for example the database is unreachable)
+            throw ex;
+        } catch (AuthenticationException ex) {
+            throw new OAuth2AuthenticationException(
+                    new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT), ex);
+        }
     }
 
     private void verifySecondStep(final Authentication userAuth, final String code) {
