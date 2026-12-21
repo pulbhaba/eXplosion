@@ -8,10 +8,24 @@ final class Base32 {
 
     static final String ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
+    /** Longest input accepted; TOTP secrets are 20 bytes, so this is far above any real use. */
+    static final int MAX_BYTES = 1024;
+
+    /** Base32 length of {@link #MAX_BYTES} bytes, plus room for padding. */
+    static final int MAX_CHARACTERS = (MAX_BYTES * 8 + 4) / 5 + 8;
+
     private Base32() {}
 
-    /** Encodes {@code data} as upper-case Base32 without padding. */
+    /**
+     * Encodes {@code data} as upper-case Base32 without padding.
+     *
+     * @throws IllegalArgumentException when {@code data} is longer than {@link #MAX_BYTES}
+     */
     static String encode(final byte[] data) {
+        if (data.length > MAX_BYTES) {
+            throw new IllegalArgumentException(
+                    "Base32 input is longer than " + MAX_BYTES + " bytes");
+        }
         StringBuilder out = new StringBuilder((data.length * 8 + 4) / 5);
         int buffer = 0;
         int bits = 0;
@@ -32,9 +46,14 @@ final class Base32 {
     /**
      * Decodes Base32, ignoring case and trailing {@code =} padding.
      *
-     * @throws IllegalArgumentException for a character outside the alphabet
+     * @throws IllegalArgumentException for a character outside the alphabet, or when {@code text}
+     *     is longer than {@link #MAX_CHARACTERS}
      */
     static byte[] decode(final String text) {
+        if (text.length() > MAX_CHARACTERS) {
+            throw new IllegalArgumentException(
+                    "Base32 input is longer than " + MAX_CHARACTERS + " characters");
+        }
         String value = text.toUpperCase(Locale.ROOT);
         int end = value.length();
         while (end > 0 && value.charAt(end - 1) == '=') {

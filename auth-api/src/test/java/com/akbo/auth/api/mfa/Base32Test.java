@@ -46,6 +46,18 @@ class Base32Test {
     }
 
     @Test
+    void rejectsInputAboveTheLengthLimit() {
+        byte[] largest = new byte[Base32.MAX_BYTES];
+        String encoded = Base32.encode(largest);
+
+        assertThat(Base32.decode(encoded)).isEqualTo(largest);
+        assertThatThrownBy(() -> Base32.encode(new byte[Base32.MAX_BYTES + 1]))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Base32.decode("A".repeat(Base32.MAX_CHARACTERS + 1)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void decode_rejectsCharactersOutsideTheAlphabet() {
         assertThatThrownBy(() -> Base32.decode("MZ1W"))
                 .isInstanceOf(IllegalArgumentException.class);

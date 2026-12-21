@@ -72,7 +72,8 @@ public class MfaAccountServiceImpl implements MfaAccountService {
 
     @Override
     public MfaSetupDto startSetup(final String username, final MfaSetupRequestDto request) {
-        verifyCurrentPassword(username, request == null ? null : request.getCurrentPassword());
+        verifyCurrentPassword(
+                username, requirePassword(request == null ? null : request.getCurrentPassword()));
         final MfaSetup setup = mfaService.startSetup(username);
         log.info("Account self-service: user={} action=mfa-setup", username);
         final MfaSetupDto dto = new MfaSetupDto();
@@ -131,14 +132,19 @@ public class MfaAccountServiceImpl implements MfaAccountService {
             throw new BadRequestException("currentPassword is required.");
         }
         final String code = requireCode(request.getCode());
-        verifyCurrentPassword(username, request.getCurrentPassword());
+        verifyCurrentPassword(username, requirePassword(request.getCurrentPassword()));
         return code;
     }
 
-    private void verifyCurrentPassword(final String username, final String currentPassword) {
+    private static String requirePassword(final String currentPassword) {
         if (currentPassword == null || currentPassword.isEmpty()) {
             throw new BadRequestException("currentPassword is required.");
         }
+        return currentPassword;
+    }
+
+    /** Always checks the password; the presence check happens before, in the caller. */
+    private void verifyCurrentPassword(final String username, final String currentPassword) {
         try {
             authenticationManager.authenticate(
                     UsernamePasswordAuthenticationToken.unauthenticated(username, currentPassword));

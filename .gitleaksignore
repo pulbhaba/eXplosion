@@ -25,3 +25,8 @@ c276e512ece074a94a68936bbfa031723437e336:api.http:generic-api-key:41
 6636eb1f81cca0a251bc8afd5d46df75984ad228:docs/03_User_Registration_v1.md:generic-api-key:118
 d8c8aa11cb42d50087a7a50781cbd279e4d69ade:api.http:generic-api-key:44
 d98012f1296bae91951aa3a050c37de4ee851d43:api.http:generic-api-key:47
+#
+# Reviewed 2026-12-21 (#14): throwaway MFA encryption keys (Base64 of fixed
+# test bytes) used only by the test profile and the MFA service test.
+1adc3c48811622aeed1eae8aa4e4332a3ce17f82:auth-api/src/test/resources/application-test.properties:generic-api-key:39
+1adc3c48811622aeed1eae8aa4e4332a3ce17f82:auth-api/src/test/java/com/akbo/auth/api/mfa/MfaServiceIntegrationTest.java:generic-api-key:44
