@@ -11,6 +11,7 @@ flowchart LR
     subgraph clients["Clients"]
         web["Web frontend<br/>(browser, calls /api/...)"]
         mobile["Mobile apps<br/>(public client albedo-mobile)"]
+        cli["Command-line tool<br/>(public client albedo-cli)"]
         svc["Machine clients<br/>(client_credentials)"]
     end
 
@@ -32,7 +33,9 @@ flowchart LR
     proxy -->|"/oauth2, /public, /user, /admin"| chains
     proxy -->|"novels paths, Bearer token"| novels
     mobile -->|"authorize + token"| chains
-    mobile -.->|"Bearer token (rejected today: audience)"| novels
+    mobile -->|"Bearer token"| novels
+    cli -->|"authorize + token"| chains
+    cli -->|"Bearer token"| novels
     svc -->|"token"| chains
     chains --> controllers --> services
     chains --> keys
@@ -274,12 +277,12 @@ flowchart LR
   authorization-code flow and PKCE as the public `albedo-cli` client, receiving the code on a loopback redirect
   (`http://127.0.0.1:<port>/callback`, any port). Its tokens carry `aud=albedo-cli`.
 - **Novels service:** a resource server. It fetches the signing keys from `AUTH_JWKS_URL` (auth's `/oauth2/jwks`),
-  verifies the token signature (RS256), issuer (`AUTH_ISSUER`), and audience (`AUTH_AUDIENCE`), requires `exp`,
+  verifies the token signature (RS256), issuer (`AUTH_ISSUER`), and audience (`AUTH_AUDIENCES`), requires `exp`,
   `iss`, `aud`, `sub`, and `roles`, and authorises reader and writer actions from `ROLE_USER` and `ROLE_EDITOR`.
   Novels does not check auth's revocation list, so a revoked access token stays usable there until it expires.
-  Known limitation: novels accepts a single audience, and the infrastructure configuration sets `AUTH_AUDIENCE` to
-  `albedo-client`, so novels currently rejects mobile tokens (`aud=albedo-mobile`). Tracked in
-  pulbhaba/albedo-infrastructure#6.
+  `AUTH_AUDIENCES` is a comma-separated list; every client whose tokens call novels must be in it. The
+  infrastructure configuration sets `albedo-client,albedo-mobile,albedo-cli` (pulbhaba/albedo-infrastructure#48);
+  a deployment that leaves out `albedo-cli` rejects command-line tool tokens with 401.
 
 ## Technology Stack
 
