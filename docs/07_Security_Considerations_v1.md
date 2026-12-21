@@ -26,15 +26,20 @@ Accounts can turn on two-step sign-in with an authenticator app. It is optional 
 ### Storage
 
 - The secret is encrypted with AES-256-GCM (random 12-byte IV per encryption, 128-bit tag) under
-  `app.auth.mfa.encryption-key` before it is stored. A database dump alone does not reveal it.
+  `app.auth.mfa.encryption-key` before it is stored. A database dump alone does not reveal it. The
+  account id is the additional authenticated data, so a stored secret only decrypts for its own
+  account and cannot be copied to another row.
 - The key is Base64 of 32 random bytes (`openssl rand -base64 32`). Outside the `dev` and `test`
   profiles the service does not start without it. A key that is set but invalid fails startup in every
   profile, so a placeholder is never silently replaced by the publicly known development key that the
   `dev` and `test` profiles use when no key is set.
 - Changing or losing the key makes stored secrets unreadable; affected users need an operator reset
   (`local-user mfa-reset`). Back the key up with the database.
-- Recovery codes are stored as SHA-256 hashes. They carry 50 random bits each, so a fast hash is
-  enough; a used code keeps its row with `used_at` set.
+- Recovery codes are stored as HMAC-SHA256 of the account id and the code, keyed with a key derived
+  from the encryption key. A code carries 50 random bits, so a plain unsalted hash could be cracked
+  offline for every account at once; with the key kept out of the database a dump does not allow
+  that, and equal codes of two accounts give different hashes. A used code keeps its row with
+  `used_at` set.
 
 ### Enforcement
 
@@ -46,9 +51,16 @@ Accounts can turn on two-step sign-in with an authenticator app. It is optional 
   failure count, so the password step alone cannot be used to clear it. `POST /login/mfa` is rate
   limited per client IP.
 - Setting up, turning off and regenerating codes need the current password; turning off and
-  regenerating also need a valid code.
+  regenerating also need a valid code. Wrong codes there count toward the lockout too, so a stolen
+  access token plus the password does not allow unlimited guessing, and a locked account is refused.
+- A pending second step at `/login/mfa` ends (back to `/login?expired`) when the account's password
+  changed since the first step, as a password change or reset cannot reach a session that is not
+  signed in yet. When MFA was turned off or reset meanwhile, it ends with a redirect to `/login`
+  without counting a failure.
 - Enabling MFA revokes the account's refresh tokens, stored authorizations and hosted-login sessions,
-  so a session an attacker may already hold does not survive. The web app signs the user out after the
+  so a session an attacker may already hold does not survive. Enabling and the revocation of tokens
+  commit together: if the revocation fails, MFA stays off (no unseen recovery codes), and a wrong code
+  revokes nothing. Sessions are expired once that has committed. The web app signs the user out after the
   recovery codes are saved.
 
 ### Known limitations

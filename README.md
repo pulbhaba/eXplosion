@@ -447,12 +447,14 @@ User (any authenticated account):
   secret replaces an older one); `409` when already enabled
 - `POST /user/me/mfa/enable` — Confirm with `{code}`; returns `{recoveryCodes}` (10 codes, shown once) and revokes
   the account's refresh tokens, stored authorizations and login sessions (issued access tokens stay valid until they
-  expire); `400` for a wrong code, `409` without a pending setup or when already enabled
+  expire); `400` for a wrong code, `409` without a pending setup or when already enabled. Enabling and the token
+  revocation commit together: if the revocation fails, MFA stays off
 - `POST /user/me/mfa/disable` — Turn it off with `{currentPassword, code}` (authenticator or recovery code); `204`
 - `POST /user/me/mfa/recovery-codes` — Replace the recovery codes with `{currentPassword, code}` (authenticator code
   only); returns 10 new codes
 - In the MFA calls a wrong current password answers `403` (as `PUT /user/me/password`) and counts toward the
-  lockout; a wrong code answers `400`, a missing field `400`, and MFA in the wrong state `409`. Responses that carry
+  lockout; a wrong code answers `400` and, in disable and recovery-codes, also counts toward the lockout; a locked
+  account gets `403`. A missing field answers `400`, and MFA in the wrong state `409`. Responses that carry
   the secret or codes are sent with `Cache-Control: no-store`.
 - `POST /user/role-requests` — Request `ROLE_EDITOR`
 - `GET /user/role-requests/me` — List the caller's own role requests
@@ -479,7 +481,9 @@ Hosted login:
   password the session is not signed in yet; it holds a pending step for 5 minutes and redirects here. The form
   posts `code` (authenticator or recovery code) with the `_csrf` token. A correct code rotates the session id,
   signs in and continues to the saved request (for example `/oauth2/authorize`); a wrong code shows the form again
-  with `401`; an expired step redirects to `/login?expired` and a locked or disabled account to `/login?error`.
+  with `401`; an expired step, or one whose account changed its password meanwhile, redirects to `/login?expired`;
+  a locked or disabled account to `/login?error`; when MFA was turned off or reset meanwhile, the step ends with a
+  redirect to `/login` and no failure is counted.
 
 Authorization Server (standard endpoints, base at `/oauth2` with issuer configured):
 

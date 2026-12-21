@@ -177,7 +177,7 @@ class MfaServiceIntegrationTest {
                                 + "&issuer=Albedo%20Test&algorithm=SHA1&digits=6&period=30");
         UserMfa stored = userMfaRepository.findById(userId).orElseThrow();
         assertThat(stored.getPendingSecret()).doesNotContain(setup.secret());
-        assertThat(cipher.decrypt(stored.getPendingSecret()))
+        assertThat(cipher.decrypt(stored.getPendingSecret(), userId))
                 .isEqualTo(Base32.decode(setup.secret()));
         assertThat(stored.getSecret()).isNull();
         assertThat(mfaService.isEnabled(username)).isFalse();

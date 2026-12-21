@@ -40,10 +40,18 @@ public class MfaCodeVerifier {
             eventPublisher.publishEvent(new MfaAuthenticationSuccessEvent(authentication));
             return true;
         }
+        recordFailure(username);
+        return false;
+    }
+
+    /**
+     * Records a wrong code for {@code username} as a failed sign-in, so it counts toward the
+     * account lockout. Also used by the self-service calls that take a code.
+     */
+    public void recordFailure(final String username) {
         eventPublisher.publishEvent(
                 new AuthenticationFailureBadCredentialsEvent(
                         UsernamePasswordAuthenticationToken.unauthenticated(username, null),
                         new BadCredentialsException("Invalid two-factor authentication code")));
-        return false;
     }
 }

@@ -29,13 +29,4 @@ class RecoveryCodesTest {
     void normalise_rejectsValuesThatCannotBeRecoveryCodes(final String code) {
         assertThat(RecoveryCodes.normalise(code)).isNull();
     }
-
-    @Test
-    void hash_isSha256Hex() {
-        assertThat(RecoveryCodes.hash("abcdefgh23"))
-                .hasSize(64)
-                .matches("[0-9a-f]{64}")
-                .isEqualTo(RecoveryCodes.hash("abcdefgh23"))
-                .isNotEqualTo(RecoveryCodes.hash("abcdefgh22"));
-    }
 }

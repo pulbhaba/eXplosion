@@ -3,6 +3,7 @@ package com.akbo.auth.api.service.impl;
 import com.akbo.auth.api.mfa.MfaService;
 import com.akbo.auth.api.mfa.MfaSetup;
 import com.akbo.auth.api.mfa.MfaStatus;
+import com.akbo.auth.api.security.mfa.MfaCodeVerifier;
 import com.akbo.auth.api.service.MfaAccountService;
 import com.akbo.auth.dto.MfaCodeRequestDto;
 import com.akbo.auth.dto.MfaPasswordCodeRequestDto;
@@ -25,6 +26,8 @@ import java.util.List;
 /**
  * Not transactional on purpose, like the password change: the current password is checked through
  * the authentication manager, whose failure event records a failed sign-in in its own transaction.
+ * A wrong code in disable and recovery-codes is recorded the same way, so it counts toward the
+ * account lockout; a locked account is refused at the password check.
  */
 @Slf4j
 @Service
@@ -44,14 +47,17 @@ public class MfaAccountServiceImpl implements MfaAccountService {
     private final MfaService mfaService;
     private final AuthenticationManager authenticationManager;
     private final CredentialRevocation credentialRevocation;
+    private final MfaCodeVerifier mfaCodeVerifier;
 
     public MfaAccountServiceImpl(
             final MfaService mfaService,
             @Lazy final AuthenticationManager authenticationManager,
-            final CredentialRevocation credentialRevocation) {
+            final CredentialRevocation credentialRevocation,
+            final MfaCodeVerifier mfaCodeVerifier) {
         this.mfaService = mfaService;
         this.authenticationManager = authenticationManager;
         this.credentialRevocation = credentialRevocation;
+        this.mfaCodeVerifier = mfaCodeVerifier;
     }
 
     @Override
@@ -78,23 +84,29 @@ public class MfaAccountServiceImpl implements MfaAccountService {
     @Override
     public MfaRecoveryCodesDto enable(final String username, final MfaCodeRequestDto request) {
         final String code = requireCode(request == null ? null : request.getCode());
-        // Enable first: a wrong code throws here, before anything is revoked
-        final List<String> recoveryCodes = mfaService.enable(username, code);
-        final CredentialRevocation.Result result =
-                credentialRevocation.replaceCredentials(username, () -> {});
+        // One transaction: a wrong code throws before anything is revoked, and a failed revocation
+        // rolls the enable back, so MFA is never on with codes the user did not see
+        final CredentialRevocation.Outcome<List<String>> outcome =
+                credentialRevocation.changeThenRevoke(
+                        username, () -> mfaService.enable(username, code));
         log.info(
                 "Account self-service: user={} action=mfa-enable revokedAuthorizations={}"
                         + " expiredSessions={}",
                 username,
-                result.revokedAuthorizations(),
-                result.expiredSessions());
-        return recoveryCodes(recoveryCodes);
+                outcome.result().revokedAuthorizations(),
+                outcome.result().expiredSessions());
+        return recoveryCodes(outcome.value());
     }
 
     @Override
     public void disable(final String username, final MfaPasswordCodeRequestDto request) {
         final String code = checkPasswordThenCode(username, request);
-        mfaService.disable(username, code);
+        try {
+            mfaService.disable(username, code);
+        } catch (BadRequestException ex) {
+            mfaCodeVerifier.recordFailure(username);
+            throw ex;
+        }
         log.info("Account self-service: user={} action=mfa-disable", username);
     }
 
@@ -102,7 +114,13 @@ public class MfaAccountServiceImpl implements MfaAccountService {
     public MfaRecoveryCodesDto regenerateRecoveryCodes(
             final String username, final MfaPasswordCodeRequestDto request) {
         final String code = checkPasswordThenCode(username, request);
-        final List<String> codes = mfaService.regenerateRecoveryCodes(username, code);
+        final List<String> codes;
+        try {
+            codes = mfaService.regenerateRecoveryCodes(username, code);
+        } catch (BadRequestException ex) {
+            mfaCodeVerifier.recordFailure(username);
+            throw ex;
+        }
         log.info("Account self-service: user={} action=mfa-recovery-codes", username);
         return recoveryCodes(codes);
     }

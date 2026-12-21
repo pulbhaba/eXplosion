@@ -9,6 +9,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.function.Supplier;
+
 /**
  * Replaces an account's credentials and revokes everything issued under the old ones. Shared by the
  * self-service password change and the reset-token flow so both revoke the same way.
@@ -57,6 +59,30 @@ public class CredentialRevocation {
                         });
         expired += expireLoginSessions(username);
         return new Result(revoked == null ? 0 : revoked, expired);
+    }
+
+    /** What {@link #changeThenRevoke} returned and revoked. */
+    public record Outcome<T>(T value, Result result) {}
+
+    /**
+     * Runs {@code change} in one transaction with the deletion of every stored OAuth2 authorization
+     * of {@code username}, then expires the account's login sessions once that has committed. An
+     * exception from {@code change} or from the deletion rolls back both and is rethrown; nothing
+     * is revoked then. Unlike {@link #replaceCredentials}, sessions are not expired before the
+     * change, so a change that is refused (such as a wrong MFA code) leaves them alone.
+     */
+    public <T> Outcome<T> changeThenRevoke(final String username, final Supplier<T> change) {
+        final Object[] value = new Object[1];
+        final Integer revoked =
+                transactionTemplate.execute(
+                        status -> {
+                            value[0] = change.get();
+                            return jdbcTemplate.update(DELETE_AUTHORIZATIONS_SQL, username);
+                        });
+        final int expired = expireLoginSessions(username);
+        @SuppressWarnings("unchecked")
+        final T result = (T) value[0];
+        return new Outcome<>(result, new Result(revoked == null ? 0 : revoked, expired));
     }
 
     /**

@@ -14,8 +14,8 @@ import lombok.Setter;
 import java.time.Instant;
 
 /**
- * One single-use MFA recovery code of an account. Only the SHA-256 hash (hex) of the normalised
- * code is stored; {@code usedAt} is set when the code is consumed. Not audited.
+ * One single-use MFA recovery code of an account. Only a keyed HMAC-SHA256 hash (hex) of the
+ * normalised code is stored; {@code usedAt} is set when the code is consumed. Not audited.
  */
 @Getter
 @Setter

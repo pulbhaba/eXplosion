@@ -50,7 +50,8 @@ Tracks password reset requests.
 #### `user_mfa`
 Two-step sign-in state, one row per account that has started or finished setup. Not audited.
 - `user_id` (BIGINT, PK, FK): Reference to `users.id`, deleted with the account.
-- `secret` (VARCHAR): Active TOTP secret, AES-256-GCM encrypted (Base64 of IV and ciphertext).
+- `secret` (VARCHAR): Active TOTP secret, AES-256-GCM encrypted with the account id as additional
+  authenticated data (Base64 of IV and ciphertext).
 - `pending_secret` (VARCHAR): Secret of a setup that has not been confirmed yet, encrypted the same way.
 - `enabled` (BIT) and `enabled_at` (DATETIME(6)): Whether MFA is on and since when.
 - `last_used_step` (BIGINT): TOTP time step of the last accepted code (replay protection).
@@ -59,7 +60,8 @@ Two-step sign-in state, one row per account that has started or finished setup. 
 Single-use recovery codes. Not audited.
 - `id` (BIGINT, PK): Primary key.
 - `user_id` (BIGINT, FK): Reference to `users.id`, deleted with the account.
-- `code_hash` (VARCHAR(64)): SHA-256 hex hash of the normalised code.
+- `code_hash` (VARCHAR(64)): HMAC-SHA256 (hex) of the account id and the normalised code, keyed with
+  a key derived from the MFA encryption key.
 - `used_at` (DATETIME(6)): When the code was used; empty while it is unused.
 
 ### OAuth2 Tables

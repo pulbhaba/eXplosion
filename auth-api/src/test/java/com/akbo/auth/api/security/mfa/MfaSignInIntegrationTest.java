@@ -20,6 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.akbo.auth.api.mfa.MfaService;
 import com.akbo.auth.api.mfa.MfaTestCodes;
 import com.akbo.auth.api.service.UserService;
+import com.akbo.auth.dao.entity.User;
 import com.akbo.auth.dao.repository.UserRepository;
 import com.akbo.auth.dto.Role;
 import com.akbo.auth.dto.UserDto;
@@ -311,13 +312,46 @@ class MfaSignInIntegrationTest {
                 new PendingMfaLogin(
                         current.username(),
                         current.authentication(),
-                        CLOCK.instant().minus(Duration.ofMinutes(6))));
+                        CLOCK.instant().minus(Duration.ofMinutes(6)),
+                        current.credentialsFingerprint()));
 
         submitCode(session, mfa.nextCode()).andExpect(redirectedUrl("/login?expired"));
 
         assertThat(pending(session), nullValue());
         assertThat(authenticated(session), is(false));
         mockMvc.perform(get("/login/mfa").session(session)).andExpect(redirectedUrl("/login"));
+    }
+
+    @Test
+    void passwordChangeDuringPendingLogin_endsItWithoutAFailure() throws Exception {
+        Mfa mfa = enableMfa(newUser());
+        MockHttpSession session = new MockHttpSession();
+        formLogin(session, mfa.username(), PASSWORD);
+        assertThat(pending(session), notNullValue());
+        // What a password change or reset stores; the pending session is not in the registry
+        User user = userRepository.findByUsername(mfa.username()).orElseThrow();
+        user.setPassword("{noop}Another-Password1");
+        userRepository.saveAndFlush(user);
+
+        submitCode(session, mfa.nextCode()).andExpect(redirectedUrl("/login?expired"));
+
+        assertThat(pending(session), nullValue());
+        assertThat(authenticated(session), is(false));
+        assertThat(failedAttempts(mfa.username()), is(0));
+    }
+
+    @Test
+    void mfaResetDuringPendingLogin_endsItWithoutAFailure() throws Exception {
+        Mfa mfa = enableMfa(newUser());
+        MockHttpSession session = new MockHttpSession();
+        formLogin(session, mfa.username(), PASSWORD);
+        mfaService.reset(mfa.username());
+
+        submitCode(session, mfa.wrongCode()).andExpect(redirectedUrl("/login"));
+
+        assertThat(pending(session), nullValue());
+        assertThat(authenticated(session), is(false));
+        assertThat(failedAttempts(mfa.username()), is(0));
     }
 
     @Test

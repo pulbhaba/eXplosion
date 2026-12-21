@@ -1,17 +1,13 @@
 package com.akbo.auth.api.mfa;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 
 /**
  * Single-use MFA recovery codes: {@code xxxxx-xxxxx} from the lower-case Base32 alphabet (50 bits
- * of entropy), stored as the SHA-256 hex hash of the normalised code.
+ * of entropy). They are stored as keyed hashes, see {@link MfaSecretCipher#hashRecoveryCode}.
  */
 final class RecoveryCodes {
 
@@ -57,16 +53,5 @@ final class RecoveryCodes {
             }
         }
         return value;
-    }
-
-    /** SHA-256 hex hash of a normalised code. */
-    static String hash(final String normalisedCode) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of()
-                    .formatHex(digest.digest(normalisedCode.getBytes(StandardCharsets.US_ASCII)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 is not available", e);
-        }
     }
 }

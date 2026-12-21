@@ -14,8 +14,14 @@ import java.time.Instant;
  * @param username the account
  * @param authentication what to establish once the code is right
  * @param createdAt when the first step succeeded
+ * @param credentialsFingerprint fingerprint of the account's stored password at that time; a
+ *     password change or reset in the meantime ends the pending sign-in
  */
-public record PendingMfaLogin(String username, Authentication authentication, Instant createdAt)
+public record PendingMfaLogin(
+        String username,
+        Authentication authentication,
+        Instant createdAt,
+        String credentialsFingerprint)
         implements Serializable {
 
     @Serial private static final long serialVersionUID = 1L;

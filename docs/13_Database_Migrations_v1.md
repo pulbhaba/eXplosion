@@ -100,8 +100,8 @@ data:
   (`varchar(255)`), `enabled` (`bit(1)`), `enabled_at` (`datetime(6)`), `last_used_step` (`bigint`,
   replay protection) and the usual `created_time` / `last_updated_time`.
 - `user_mfa_recovery_codes`: `id` (`AUTO_INCREMENT` primary key), `user_id` (indexed by
-  `idx_user_mfa_recovery_codes_user`, foreign key to `users.id`), `code_hash` (`varchar(64)`, SHA-256
-  hex) and `used_at` (`datetime(6)`).
+  `idx_user_mfa_recovery_codes_user`, foreign key to `users.id`), `code_hash` (`varchar(64)`,
+  keyed HMAC-SHA256 hex) and `used_at` (`datetime(6)`).
 
 Both foreign keys use `ON DELETE CASCADE`, so deleting an account keeps working. Neither table is
 audited by Envers. The entities keep the account id as a plain column rather than an association,

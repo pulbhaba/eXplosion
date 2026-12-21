@@ -9,6 +9,8 @@ import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -20,16 +22,21 @@ import com.akbo.auth.dao.repository.UserRepository;
 import com.akbo.auth.dto.Role;
 import com.akbo.auth.dto.UserDto;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.convention.TestBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -45,10 +52,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TimeZone;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -65,12 +74,30 @@ class MfaControllerIntegrationTest {
     private static final String PASSWORD = "AdminPassword1!";
     private static final String WRONG_PASSWORD = "Wrong-Password3";
     private static final MutableClock CLOCK =
-            new MutableClock(Instant.parse("2026-12-21T10:00:05Z"));
+            // Real time at the start: the account lock check compares with the system time
+            new MutableClock(Instant.now().truncatedTo(ChronoUnit.SECONDS));
 
     @Autowired MockMvc mockMvc;
     @Autowired UserService userService;
     @Autowired UserRepository userRepository;
     @Autowired ObjectMapper objectMapper;
+
+    /** Real JdbcTemplate; one test makes the token revocation fail. */
+    @MockitoSpyBean JdbcTemplate jdbcTemplate;
+
+    private static TimeZone originalTimeZone;
+
+    // Lockout stores times from the UTC application clock and checks them in the system zone
+    @BeforeAll
+    static void useUtc() {
+        originalTimeZone = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+    }
+
+    @AfterAll
+    static void restoreTimeZone() {
+        TimeZone.setDefault(originalTimeZone);
+    }
 
     /** Replaces the application clock so TOTP steps are under the test's control. */
     @TestBean Clock clock;
@@ -325,7 +352,60 @@ class MfaControllerIntegrationTest {
                 .andExpect(status().isNoContent());
     }
 
+    @Test
+    void enable_whenRevocationFails_leavesMfaOffAndTokensValid() throws Exception {
+        createAccount("mfa-rollback");
+        Map<String, Object> session = tokens("mfa-rollback");
+        String token = (String) session.get("access_token");
+        String secret = setup(token);
+        doThrow(new DataAccessResourceFailureException("database unavailable"))
+                .when(jdbcTemplate)
+                .update(
+                        "DELETE FROM oauth2_authorization WHERE principal_name = ?",
+                        "mfa-rollback");
+
+        // No handler maps it, so the server answers 500
+        assertThrows(Exception.class, () -> mockMvc.perform(enableRequest(token, totp(secret, 0))));
+
+        mockMvc.perform(get("/user/me/mfa").header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$.enabled", equalTo(false)));
+        refresh((String) session.get("refresh_token"));
+    }
+
+    @Test
+    void wrongCodesInDisableAndRegenerate_countTowardLockout() throws Exception {
+        createAccount("mfa-guess");
+        String token = accessToken("mfa-guess");
+        String secret = setup(token);
+        enable(token, secret, 0);
+
+        mockMvc.perform(disableRequest(token, PASSWORD, wrongCode(secret)))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(regenerateRequest(token, PASSWORD, wrongCode(secret)))
+                .andExpect(status().isBadRequest());
+        assertThat(failedAttempts("mfa-guess"), equalTo(2));
+
+        // Default limit: 5 failures lock the account
+        for (int i = 0; i < 3; i++) {
+            mockMvc.perform(disableRequest(token, PASSWORD, wrongCode(secret)))
+                    .andExpect(status().isBadRequest());
+        }
+        assertThat(
+                userRepository.findByUsername("mfa-guess").orElseThrow().isAccountNonLocked(),
+                equalTo(false));
+
+        // Locked: refused even with the right password and code
+        mockMvc.perform(disableRequest(token, PASSWORD, totp(secret, 1)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/user/me/mfa").header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$.enabled", equalTo(true)));
+    }
+
     // --- helpers ---
+
+    private int failedAttempts(final String username) {
+        return userRepository.findByUsername(username).orElseThrow().getFailedLoginAttempts();
+    }
 
     private void expectWrongPassword(final ResultActions actions) throws Exception {
         actions.andExpect(status().isForbidden())

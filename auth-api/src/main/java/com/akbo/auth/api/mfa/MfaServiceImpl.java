@@ -100,7 +100,7 @@ public class MfaServiceImpl implements MfaService {
         }
         byte[] secret = new byte[SECRET_BYTES];
         random.nextBytes(secret);
-        mfa.setPendingSecret(cipher.encrypt(secret));
+        mfa.setPendingSecret(cipher.encrypt(secret, userId));
         userMfaRepository.save(mfa);
         String encoded = Base32.encode(secret);
         return new MfaSetup(encoded, otpauthUri(username, encoded));
@@ -122,7 +122,7 @@ public class MfaServiceImpl implements MfaService {
         }
         OptionalLong step =
                 Totp.match(
-                        cipher.decrypt(mfa.getPendingSecret()),
+                        cipher.decrypt(mfa.getPendingSecret(), userId),
                         Totp.normalise(code),
                         currentStep(),
                         null);
@@ -190,7 +190,7 @@ public class MfaServiceImpl implements MfaService {
         if (totp != null) {
             OptionalLong step =
                     Totp.match(
-                            cipher.decrypt(mfa.getSecret()),
+                            cipher.decrypt(mfa.getSecret(), mfa.getUserId()),
                             totp,
                             currentStep(),
                             mfa.getLastUsedStep());
@@ -207,7 +207,7 @@ public class MfaServiceImpl implements MfaService {
         }
         Optional<UserMfaRecoveryCode> stored =
                 recoveryCodeRepository.findFirstByUserIdAndCodeHashAndUsedAtIsNull(
-                        mfa.getUserId(), RecoveryCodes.hash(recovery));
+                        mfa.getUserId(), cipher.hashRecoveryCode(recovery, mfa.getUserId()));
         stored.ifPresent(
                 recoveryCode -> {
                     recoveryCode.setUsedAt(clock.instant());
@@ -225,7 +225,8 @@ public class MfaServiceImpl implements MfaService {
                                 code ->
                                         new UserMfaRecoveryCode(
                                                 userId,
-                                                RecoveryCodes.hash(RecoveryCodes.normalise(code))))
+                                                cipher.hashRecoveryCode(
+                                                        RecoveryCodes.normalise(code), userId)))
                         .toList());
         return codes;
     }

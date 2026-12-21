@@ -33,8 +33,12 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * The second step of the hosted login: {@code GET /login/mfa} shows the code form and {@code POST
@@ -42,6 +46,10 @@ import java.util.List;
  * the same way form login would (new session id, saved security context, registered login session,
  * success event) and continues to the saved request, for example a pending {@code
  * /oauth2/authorize}. Must run after the CSRF filter, which protects the POST.
+ *
+ * <p>The pending sign-in ends without a failure when the account's password changed since the first
+ * step (password change or reset; the pending session is not in the session registry, so the
+ * revocation cannot reach it) or when MFA was turned off or reset meanwhile.
  */
 public class MfaLoginFilter extends OncePerRequestFilter {
 
@@ -105,7 +113,12 @@ public class MfaLoginFilter extends OncePerRequestFilter {
                 .setAttribute(
                         PendingMfaLogin.SESSION_ATTRIBUTE,
                         new PendingMfaLogin(
-                                authentication.getName(), authentication, clock.instant()));
+                                authentication.getName(),
+                                authentication,
+                                clock.instant(),
+                                loadAccount(authentication.getName())
+                                        .map(MfaLoginFilter::credentialsFingerprint)
+                                        .orElse(null)));
         response.sendRedirect(request.getContextPath() + MFA_LOGIN_URL);
     }
 
@@ -140,11 +153,27 @@ public class MfaLoginFilter extends OncePerRequestFilter {
             redirect(request, response, EXPIRED_URL);
             return;
         }
+        final Optional<UserDetails> account = loadAccount(pending.username());
+        if (account.isEmpty()
+                || pending.credentialsFingerprint() == null
+                || !pending.credentialsFingerprint()
+                        .equals(credentialsFingerprint(account.get()))) {
+            // The password changed (or the account went) since the first step: sign in again
+            session.removeAttribute(PendingMfaLogin.SESSION_ATTRIBUTE);
+            redirect(request, response, EXPIRED_URL);
+            return;
+        }
+        if (!mfaCodeVerifier.isRequired(pending.username())) {
+            // MFA was turned off or reset meanwhile: no code can be right, and none is needed
+            session.removeAttribute(PendingMfaLogin.SESSION_ATTRIBUTE);
+            redirect(request, response, LOGIN_URL);
+            return;
+        }
         if (!post) {
             render(request, response, HttpServletResponse.SC_OK, null);
             return;
         }
-        if (!canSignIn(pending.username())) {
+        if (!canSignIn(account.get())) {
             endLocked(request, response, session);
             return;
         }
@@ -154,7 +183,7 @@ public class MfaLoginFilter extends OncePerRequestFilter {
             return;
         }
         // The wrong code may have locked the account
-        if (!canSignIn(pending.username())) {
+        if (!loadAccount(pending.username()).map(MfaLoginFilter::canSignIn).orElse(false)) {
             endLocked(request, response, session);
             return;
         }
@@ -176,15 +205,31 @@ public class MfaLoginFilter extends OncePerRequestFilter {
         successHandler.onAuthenticationSuccess(request, response, authentication);
     }
 
-    private boolean canSignIn(final String username) {
+    private Optional<UserDetails> loadAccount(final String username) {
         try {
-            final UserDetails account = userDetailsService.loadUserByUsername(username);
-            return account.isEnabled()
-                    && account.isAccountNonLocked()
-                    && account.isAccountNonExpired()
-                    && account.isCredentialsNonExpired();
+            return Optional.ofNullable(userDetailsService.loadUserByUsername(username));
         } catch (UsernameNotFoundException ex) {
-            return false;
+            return Optional.empty();
+        }
+    }
+
+    private static boolean canSignIn(final UserDetails account) {
+        return account.isEnabled()
+                && account.isAccountNonLocked()
+                && account.isAccountNonExpired()
+                && account.isCredentialsNonExpired();
+    }
+
+    /** SHA-256 of the stored password hash, so the session never holds the hash itself. */
+    static String credentialsFingerprint(final UserDetails account) {
+        final String password = account.getPassword() == null ? "" : account.getPassword();
+        try {
+            return HexFormat.of()
+                    .formatHex(
+                            MessageDigest.getInstance("SHA-256")
+                                    .digest(password.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is not available", e);
         }
     }
 
