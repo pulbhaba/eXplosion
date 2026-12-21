@@ -27,6 +27,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Set;
 
@@ -361,7 +362,7 @@ class JwtFlowIntegrationTest {
 
         User account = userRepository.findByUsername("lockeduser").orElseThrow();
         account.setAccountNonLocked(false);
-        account.setLockedUntil(LocalDateTime.now().plusHours(1));
+        account.setLockedUntil(LocalDateTime.now(ZoneOffset.UTC).plusHours(1));
         userRepository.save(account);
 
         expectRefreshRejected(refreshToken);

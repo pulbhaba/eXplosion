@@ -2,6 +2,8 @@ package com.akbo.auth.api.migration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import com.akbo.auth.api.AuthApplication;
+import com.akbo.auth.api.mfa.MfaService;
+import com.akbo.auth.api.mfa.MfaSetup;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -21,6 +23,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Runs the Flyway migrations against MySQL 8.0, the production database, and starts the service
@@ -159,6 +166,58 @@ class FlywayMigrationMySqlIntegrationTest {
                                         "select username, display_name from users where id = 42"))
                 .containsEntry("username", "kept")
                 .containsEntry("display_name", null);
+    }
+
+    /**
+     * Racing first-time MFA setups of one account on MySQL, for many accounts: without the account
+     * row lock, two setups that both find no {@code user_mfa} row collide on the insert (a deadlock
+     * or a duplicate key). Every setup must succeed.
+     */
+    @Test
+    void racingFirstMfaSetups_allSucceed() throws Exception {
+        final String database = createDatabase("mfa_race");
+        final int accounts = 20;
+
+        try (ConfigurableApplicationContext context = startService(database)) {
+            for (int id = 1; id <= accounts; id++) {
+                jdbc(database)
+                        .update(
+                                "insert into users (id, username, password, failed_login_attempts)"
+                                        + " values (?, ?, '{noop}unused', 0)",
+                                id,
+                                "racer" + id);
+            }
+            final MfaService mfaService = context.getBean(MfaService.class);
+            final ExecutorService executor = Executors.newFixedThreadPool(2);
+            try {
+                for (int id = 1; id <= accounts; id++) {
+                    final String username = "racer" + id;
+                    final CyclicBarrier start = new CyclicBarrier(2);
+                    final List<Future<MfaSetup>> setups = new ArrayList<>();
+                    for (int thread = 0; thread < 2; thread++) {
+                        setups.add(
+                                executor.submit(
+                                        () -> {
+                                            start.await(30, TimeUnit.SECONDS);
+                                            return mfaService.startSetup(username);
+                                        }));
+                    }
+                    for (Future<MfaSetup> setup : setups) {
+                        assertThat(setup.get(60, TimeUnit.SECONDS).secret()).isNotBlank();
+                    }
+                }
+            } finally {
+                executor.shutdownNow();
+            }
+        }
+
+        assertThat(
+                        jdbc(database)
+                                .queryForObject(
+                                        "select count(*) from user_mfa"
+                                                + " where pending_secret is not null",
+                                        Integer.class))
+                .isEqualTo(accounts);
     }
 
     @Test

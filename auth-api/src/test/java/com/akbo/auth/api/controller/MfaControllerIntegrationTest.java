@@ -22,8 +22,6 @@ import com.akbo.auth.dao.repository.UserRepository;
 import com.akbo.auth.dto.Role;
 import com.akbo.auth.dto.UserDto;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,7 +55,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TimeZone;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -84,20 +81,6 @@ class MfaControllerIntegrationTest {
 
     /** Real JdbcTemplate; one test makes the token revocation fail. */
     @MockitoSpyBean JdbcTemplate jdbcTemplate;
-
-    private static TimeZone originalTimeZone;
-
-    // Lockout stores times from the UTC application clock and checks them in the system zone
-    @BeforeAll
-    static void useUtc() {
-        originalTimeZone = TimeZone.getDefault();
-        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
-    }
-
-    @AfterAll
-    static void restoreTimeZone() {
-        TimeZone.setDefault(originalTimeZone);
-    }
 
     /** Replaces the application clock so TOTP steps are under the test's control. */
     @TestBean Clock clock;

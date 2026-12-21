@@ -10,8 +10,6 @@ import com.akbo.auth.api.service.UserService;
 import com.akbo.auth.dto.Role;
 import com.akbo.auth.dto.UserDto;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,7 +34,6 @@ import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.Map;
 import java.util.Set;
-import java.util.TimeZone;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -63,20 +60,6 @@ class AuthorizePromptIntegrationTest {
     @Autowired ObjectMapper objectMapper;
     @Autowired JwtDecoder jwtDecoder;
     @Autowired org.springframework.security.core.session.SessionRegistry sessionRegistry;
-
-    private static TimeZone originalTimeZone;
-
-    // See MobilePkceIntegrationTest: lockout compares times in the system zone
-    @BeforeAll
-    static void useUtc() {
-        originalTimeZone = TimeZone.getDefault();
-        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
-    }
-
-    @AfterAll
-    static void restoreTimeZone() {
-        TimeZone.setDefault(originalTimeZone);
-    }
 
     @BeforeEach
     void createUsers() {

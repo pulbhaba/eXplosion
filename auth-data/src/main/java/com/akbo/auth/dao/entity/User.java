@@ -9,6 +9,7 @@ import org.hibernate.envers.Audited;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.Set;
@@ -58,6 +59,13 @@ public class User extends AbstractEntity implements UserDetails, OAuth2User {
 
     @Transient private Map<String, Object> attributes;
 
+    /**
+     * Clock the lock check reads, the application clock that also wrote {@code lockedUntil}. Not
+     * persisted; an account loaded without one is checked against the UTC system clock, the zone
+     * the lockout stores {@code lockedUntil} in.
+     */
+    private transient Clock lockClock;
+
     @Override
     public Map<String, Object> getAttributes() {
         return attributes;
@@ -75,8 +83,15 @@ public class User extends AbstractEntity implements UserDetails, OAuth2User {
 
     @Override
     public boolean isAccountNonLocked() {
-        return accountNonLocked
-                || (lockedUntil != null && !lockedUntil.isAfter(LocalDateTime.now()));
+        return !isLockedAt(LocalDateTime.now(lockClock == null ? Clock.systemUTC() : lockClock));
+    }
+
+    /**
+     * Whether the failed-login lockout blocks sign-in at {@code now}, a time in the zone of {@code
+     * lockedUntil} (UTC). A lock without an end never expires on its own.
+     */
+    public boolean isLockedAt(final LocalDateTime now) {
+        return !accountNonLocked && (lockedUntil == null || lockedUntil.isAfter(now));
     }
 
     @Override

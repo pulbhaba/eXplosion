@@ -53,8 +53,12 @@ what was granted, and refresh tokens from the grant keep working.
 
 The endpoint follows OAuth 2.0 error semantics, e.g.:
 
-- `invalid_grant`: Wrong username or password, an expired or revoked refresh token, or a refresh for an account
-  that was deleted, disabled, locked, or expired (account or credentials).
+- `invalid_grant` (`400`): Wrong username or password, an unknown, locked or disabled account on the password grant
+  (the same body as a wrong password, `{"error":"invalid_grant"}`, so a lock is not revealed), an expired or
+  revoked refresh token, or a refresh for an account that was deleted, disabled, locked, or expired (account or
+  credentials).
+- `mfa_required` / `invalid_mfa_code` (`400`): Password grant of an account with two-step sign-in, without a code
+  or with a wrong one.
 - `invalid_client`: Missing or invalid client credentials.
 - `invalid_scope`: Requested scope is not registered on the client.
 

@@ -18,6 +18,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.util.HashSet;
 import java.util.Objects;
 
@@ -28,6 +29,9 @@ public class UserServiceImpl implements UserService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final ModelMapper modelMapper;
+
+    /** Application clock; the account lock check reads it (see {@link User#isLockedAt}). */
+    private final Clock clock;
 
     static final String USERNAME_NOT_AVAILABLE = UsernamePolicy.NOT_AVAILABLE_MESSAGE;
     static final String EMAIL_IN_USE = "This email address is already used by another account.";
@@ -145,12 +149,16 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public UserDetails loadUserByUsername(final String username) throws UsernameNotFoundException {
-        return userRepository
-                .findByUsername(username)
-                .orElseThrow(
-                        () ->
-                                new UsernameNotFoundException(
-                                        "The username was not found in the system"));
+        final User user =
+                userRepository
+                        .findByUsername(username)
+                        .orElseThrow(
+                                () ->
+                                        new UsernameNotFoundException(
+                                                "The username was not found in the system"));
+        // Evaluate the failed-login lock with the clock that recorded it
+        user.setLockClock(clock);
+        return user;
     }
 
     @Override

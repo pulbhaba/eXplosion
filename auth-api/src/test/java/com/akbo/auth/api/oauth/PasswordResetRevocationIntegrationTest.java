@@ -16,8 +16,6 @@ import com.akbo.auth.dto.Role;
 import com.akbo.auth.dto.UserDto;
 import com.akbo.auth.util.PasswordTools;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -44,7 +42,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TimeZone;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -81,20 +78,6 @@ class PasswordResetRevocationIntegrationTest {
     @Autowired SecretKey symKey;
     @Autowired JdbcTemplate jdbcTemplate;
     @Autowired ObjectMapper objectMapper;
-
-    private static TimeZone originalTimeZone;
-
-    // Same reason as MobilePkceIntegrationTest: lockout compares times in the system zone.
-    @BeforeAll
-    static void useUtc() {
-        originalTimeZone = TimeZone.getDefault();
-        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
-    }
-
-    @AfterAll
-    static void restoreTimeZone() {
-        TimeZone.setDefault(originalTimeZone);
-    }
 
     @Test
     void reset_revokesRefreshTokensIssuedBeforeIt() throws Exception {

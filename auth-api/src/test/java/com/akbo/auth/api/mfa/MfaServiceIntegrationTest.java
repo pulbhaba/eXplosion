@@ -32,6 +32,11 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 /** {@link MfaService} on H2: wiring, the entities, the row lock query and the full flows. */
 @SpringBootTest(
@@ -340,14 +345,71 @@ class MfaServiceIntegrationTest {
 
     @Test
     void reset_removesMfaAndIsANoOpWithout() {
-        mfaService.reset(username);
+        assertThat(mfaService.reset(username)).isFalse();
         enableMfa();
 
-        mfaService.reset(username);
+        assertThat(mfaService.reset(username)).isTrue();
 
         assertThat(mfaService.isEnabled(username)).isFalse();
         assertThat(userMfaRepository.findById(userId)).isEmpty();
         assertThat(recoveryCodeRepository.countByUserIdAndUsedAtIsNull(userId)).isZero();
+    }
+
+    @Test
+    void reset_ofAPendingSetup_removesItAndReportsIt() {
+        mfaService.startSetup(username);
+
+        assertThat(mfaService.reset(username)).isTrue();
+
+        assertThat(userMfaRepository.findById(userId)).isEmpty();
+        assertThat(mfaService.reset(username)).isFalse();
+    }
+
+    /**
+     * Two first-time setups of one account: the second starts while the first has inserted the
+     * {@code user_mfa} row but not committed it. It waits for the first and then replaces its
+     * pending secret instead of failing on the primary key.
+     */
+    @Test
+    void concurrentFirstSetups_bothSucceedAndTheLastOneWins() throws Exception {
+        CountDownLatch firstInserted = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<MfaSetup> first =
+                    executor.submit(
+                            () ->
+                                    transactionTemplate.execute(
+                                            status -> {
+                                                MfaSetup setup = mfaService.startSetup(username);
+                                                userMfaRepository.flush();
+                                                firstInserted.countDown();
+                                                sleep(300);
+                                                return setup;
+                                            }));
+            assertThat(firstInserted.await(10, TimeUnit.SECONDS)).isTrue();
+            Future<MfaSetup> second = executor.submit(() -> mfaService.startSetup(username));
+
+            MfaSetup firstSetup = first.get(30, TimeUnit.SECONDS);
+            MfaSetup secondSetup = second.get(30, TimeUnit.SECONDS);
+
+            assertThat(secondSetup.secret()).isNotEqualTo(firstSetup.secret());
+            UserMfa stored = userMfaRepository.findById(userId).orElseThrow();
+            assertThat(Base32.encode(cipher.decrypt(stored.getPendingSecret(), userId)))
+                    .isEqualTo(secondSetup.secret());
+            mfaService.enable(username, currentCode(secondSetup.secret()));
+            assertThat(mfaService.isEnabled(username)).isTrue();
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private static void sleep(final long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
     }
 
     @Test

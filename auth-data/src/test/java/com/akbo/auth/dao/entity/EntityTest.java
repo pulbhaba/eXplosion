@@ -4,11 +4,34 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.akbo.auth.dto.Role;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.HashSet;
 import java.util.Set;
 
 class EntityTest {
+
+    @Test
+    void lockCheck_readsTheGivenClock() {
+        Instant now = Instant.parse("2026-08-23T12:00:00Z");
+        User user = new User();
+        user.setAccountNonLocked(false);
+        user.setLockedUntil(LocalDateTime.of(2026, 8, 23, 12, 15));
+
+        user.setLockClock(Clock.fixed(now, ZoneOffset.UTC));
+        assertFalse(user.isAccountNonLocked());
+        user.setLockClock(Clock.fixed(now.plusSeconds(15 * 60), ZoneOffset.UTC));
+        assertTrue(user.isAccountNonLocked());
+
+        assertTrue(user.isLockedAt(LocalDateTime.of(2026, 8, 23, 12, 14, 59)));
+        assertFalse(user.isLockedAt(LocalDateTime.of(2026, 8, 23, 12, 15)));
+        user.setLockedUntil(null);
+        assertTrue(user.isLockedAt(LocalDateTime.of(2100, 1, 1, 0, 0)));
+        user.setAccountNonLocked(true);
+        assertFalse(user.isLockedAt(LocalDateTime.of(2026, 8, 23, 12, 0)));
+    }
 
     @Test
     void testUserEntity() {
