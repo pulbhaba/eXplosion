@@ -122,7 +122,7 @@ docker compose up --build -d
   `SPRING_PROFILES_ACTIVE` (default `dev`), `SPRING_DATASOURCE_URL`,
   `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `AUTH_HOST_PORT`,
   `AUTH_ISSUER` (passed to auth as `APP_AUTH_ISSUER`), the `APP_AUTH_CLIENT_*`
-  web client settings, and the `APP_AUTH_MOBILE_*` PKCE client settings. They
+  web client settings, and the `APP_AUTH_MOBILE_*` and `APP_AUTH_CLI_*` PKCE client settings. They
   map to the properties in [Configuration](#configuration).
 - Database initialization: the MySQL container creates the `auth` database on
   its first start and keeps it in the `mysql-data` volume. auth-api waits for
@@ -323,6 +323,28 @@ Mobile (public PKCE) client:
 - Registration only happens when the client is absent, so changing these values on an existing database requires
   updating or deleting the stored `oauth2_registered_client` row.
 - `POST /login` and `POST /login/mfa` are each rate limited per client IP like the public endpoints below.
+
+Command-line (public PKCE) client:
+
+- A third client, `albedo-cli`, is registered on startup when absent, for the `albedo-cli` command-line tool. It
+  has the same settings as `albedo-mobile`: public (no secret), Authorization Code + PKCE (`S256`) required,
+  `authorization_code` and `refresh_token` grants only, rotating refresh tokens, no consent screen, and the shared
+  token lifetimes.
+- The tool opens `/oauth2/authorize` in the browser and receives the code on a loopback redirect,
+  `http://127.0.0.1:<port>/callback`, on a port it picks at run time. For a registered loopback IP literal
+  (`127.0.0.1` or `[::1]`) the port of the requested redirect URI is ignored (RFC 8252 section 7.3), so the one
+  registered URI `http://127.0.0.1/callback` covers every port. Scheme, host, path and query must still match:
+  `localhost`, other addresses, `https` and other paths are rejected. `prompt=login` and `prompt=none` work with
+  these redirect URIs too.
+- The code exchange, refresh and `POST /oauth2/revoke` send only `client_id` (plus `code_verifier` for the code
+  exchange). Access tokens carry `aud=albedo-cli`, `roles` and `name`, so a resource server that should accept
+  them must list `albedo-cli` among its audiences.
+- `app.auth.cli.client-id` (env: `APP_AUTH_CLI_CLIENT_ID`, default: `albedo-cli`)
+- `app.auth.cli.redirect-uris` (env: `APP_AUTH_CLI_REDIRECT_URIS`, comma separated, default:
+  `http://127.0.0.1/callback`)
+- `app.auth.cli.scopes` (env: `APP_AUTH_CLI_SCOPES`, default: `read,write`)
+- Registration only happens when the client is absent, so changing these values on an existing database requires
+  updating or deleting the stored `oauth2_registered_client` row.
 
 Notifications (Password Reset):
 

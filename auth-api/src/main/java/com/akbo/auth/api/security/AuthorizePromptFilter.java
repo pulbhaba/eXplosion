@@ -21,6 +21,8 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UriComponents;
+import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.util.UriUtils;
 
 import java.io.IOException;
@@ -53,11 +55,11 @@ import java.util.stream.Collectors;
  *       prompt} or {@code max_age}, is an {@code invalid_request}.
  * </ul>
  *
- * Only requests from a registered client with a registered redirect URI are handled; anything else
- * is left to the authorization endpoint, which reports the error without redirecting. Prompt values
- * are case-sensitive; unknown values (including {@code consent}, {@code select_account} and
- * upper-case spellings) are ignored, and {@code max_age} values other than {@code 0} are not
- * enforced.
+ * Only requests from a registered client with a registered redirect URI (a registered loopback IP
+ * literal URI matches on any port) are handled; anything else is left to the authorization
+ * endpoint, which reports the error without redirecting. Prompt values are case-sensitive; unknown
+ * values (including {@code consent}, {@code select_account} and upper-case spellings) are ignored,
+ * and {@code max_age} values other than {@code 0} are not enforced.
  *
  * <p>Parameters are read as the authorization endpoint reads them: for GET from the query string,
  * for POST from the form body excluding keys that appear in the query string. A POST that carries
@@ -216,11 +218,57 @@ public class AuthorizePromptFilter extends OncePerRequestFilter {
         if (requested.size() != 1) {
             return null;
         }
-        // Redirect only to the registered value itself
+        final String redirectUri = requested.get(0);
+        // Redirect only to the registered value itself, or to a registered loopback IP literal
+        // URI on another port (RFC 8252 section 7.3), as the authorization endpoint accepts it
         return client.getRedirectUris().stream()
-                .filter(registered -> registered.equals(requested.get(0)))
+                .filter(
+                        registered ->
+                                registered.equals(redirectUri)
+                                        || matchesLoopbackIgnoringPort(registered, redirectUri))
                 .findFirst()
+                .map(registered -> redirectUri)
                 .orElse(null);
+    }
+
+    private static boolean matchesLoopbackIgnoringPort(
+            final String registered, final String requested) {
+        final UriComponents requestedUri;
+        try {
+            requestedUri = UriComponentsBuilder.fromUriString(requested).build();
+        } catch (final IllegalArgumentException ex) {
+            return false;
+        }
+        if (requestedUri.getFragment() != null || !isLoopbackAddress(requestedUri.getHost())) {
+            return false;
+        }
+        try {
+            final UriComponentsBuilder registeredUri =
+                    UriComponentsBuilder.fromUriString(registered);
+            registeredUri.port(requestedUri.getPort());
+            return registeredUri.build().toString().equals(requestedUri.toString());
+        } catch (final IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
+    private static boolean isLoopbackAddress(final String host) {
+        if (!StringUtils.hasText(host)) {
+            return false;
+        }
+        if ("[0:0:0:0:0:0:0:1]".equals(host) || "[::1]".equals(host)) {
+            return true;
+        }
+        final String[] octets = host.split("\\.", -1);
+        if (octets.length != 4) {
+            return false;
+        }
+        for (final String octet : octets) {
+            if (!octet.matches("\\d{1,3}") || Integer.parseInt(octet) > 255) {
+                return false;
+            }
+        }
+        return "127".equals(octets[0]);
     }
 
     private static int count(final MultiValueMap<String, String> parameters, final String name) {

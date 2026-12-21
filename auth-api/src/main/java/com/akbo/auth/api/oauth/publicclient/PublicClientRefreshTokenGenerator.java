@@ -13,7 +13,7 @@ import java.util.Base64;
 /**
  * Refresh token generator that, unlike the framework's {@code OAuth2RefreshTokenGenerator}, also
  * issues refresh tokens to public clients on the authorization-code grant. Safe only because the
- * mobile client rotates refresh tokens and requires PKCE.
+ * public clients rotate refresh tokens and require PKCE.
  */
 public class PublicClientRefreshTokenGenerator implements OAuth2TokenGenerator<OAuth2RefreshToken> {
 
