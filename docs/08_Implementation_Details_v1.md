@@ -47,6 +47,21 @@ Tracks password reset requests.
 - `password_changed` (BIT): Whether the password was successfully changed.
 - `email_notification_sent` (DATETIME): When the notification was sent.
 
+#### `user_mfa`
+Two-step sign-in state, one row per account that has started or finished setup. Not audited.
+- `user_id` (BIGINT, PK, FK): Reference to `users.id`, deleted with the account.
+- `secret` (VARCHAR): Active TOTP secret, AES-256-GCM encrypted (Base64 of IV and ciphertext).
+- `pending_secret` (VARCHAR): Secret of a setup that has not been confirmed yet, encrypted the same way.
+- `enabled` (BIT) and `enabled_at` (DATETIME(6)): Whether MFA is on and since when.
+- `last_used_step` (BIGINT): TOTP time step of the last accepted code (replay protection).
+
+#### `user_mfa_recovery_codes`
+Single-use recovery codes. Not audited.
+- `id` (BIGINT, PK): Primary key.
+- `user_id` (BIGINT, FK): Reference to `users.id`, deleted with the account.
+- `code_hash` (VARCHAR(64)): SHA-256 hex hash of the normalised code.
+- `used_at` (DATETIME(6)): When the code was used; empty while it is unused.
+
 ### OAuth2 Tables
 The system also includes standard tables for Spring Authorization Server:
 - `oauth2_authorization`: Stores authorization grants.
@@ -89,6 +104,21 @@ Requires a bearer access token of a user account. HTTP Basic credentials and the
 - **Response:** `AccountDto` (JSON) for `GET` and `PATCH`; `204 No Content` for the password change
 - **Description:** Self-service profile (display name, first and last name, email address) and password change.
   See `04_Roles_and_Permissions_v1.md#account-self-service`.
+
+#### 3. Two-step sign-in (MFA)
+- **URL:** `GET /user/me/mfa`, `POST /user/me/mfa/setup`, `POST /user/me/mfa/enable`,
+  `POST /user/me/mfa/disable`, `POST /user/me/mfa/recovery-codes`
+- **Description:** Status, setup (`{currentPassword}` returns the secret and an `otpauth://` URI),
+  confirmation (`{code}` returns 10 recovery codes and revokes refresh tokens and sessions), turning it
+  off (`{currentPassword, code}`) and new recovery codes (`{currentPassword, code}`). Wrong current
+  password `403`, wrong code `400`, wrong state `409`. The README lists every field.
+- **Implementation:** `MfaController` and `MfaAccountService` check the password and account state;
+  `mfa/MfaService` (`MfaServiceImpl`) owns the TOTP and recovery code logic (`Totp`, `Base32`,
+  `RecoveryCodes`, `MfaSecretCipher`) and locks the `user_mfa` row while it checks a code.
+- **Sign-in:** `OAuth2PasswordAuthenticationProvider` asks for `mfa_code` on the password grant;
+  `security/mfa` holds the hosted-login second step (`MfaEnforcingAuthenticationProvider`,
+  `MfaLoginFailureHandler`, `MfaLoginFilter`, `MfaLoginPage`, `PendingMfaLogin`) and
+  `MfaSocialLoginSuccessHandler` for social login. See `07_Security_Considerations_v1.md`.
 
 Role-request and admin endpoints are described in `04_Roles_and_Permissions_v1.md`.
 

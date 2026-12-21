@@ -90,6 +90,25 @@ databases, that a stored authorization survives the upgrade, and that attributes
 Because the Authorization Server's own script still declares `BLOB`, the test applies `V3` to the
 schema Hibernate and that script generate before comparing it with the migrated one.
 
+## V4: MFA tables
+
+`V4__add_mfa.sql` adds two new tables for two-step sign-in (#14) and touches no existing table or
+data:
+
+- `user_mfa`: one row per account that has started or finished MFA setup. `user_id` is the primary key
+  and a foreign key to `users.id`. It holds the encrypted active and pending TOTP secrets
+  (`varchar(255)`), `enabled` (`bit(1)`), `enabled_at` (`datetime(6)`), `last_used_step` (`bigint`,
+  replay protection) and the usual `created_time` / `last_updated_time`.
+- `user_mfa_recovery_codes`: `id` (`AUTO_INCREMENT` primary key), `user_id` (indexed by
+  `idx_user_mfa_recovery_codes_user`, foreign key to `users.id`), `code_hash` (`varchar(64)`, SHA-256
+  hex) and `used_at` (`datetime(6)`).
+
+Both foreign keys use `ON DELETE CASCADE`, so deleting an account keeps working. Neither table is
+audited by Envers. The entities keep the account id as a plain column rather than an association,
+so Hibernate does not generate the foreign keys; the migration test adds them to the schema Hibernate
+generates before comparing it with the migrated one. On H2 (the regular tests) the tables come from
+the entities, without foreign keys.
+
 ## Existing databases and the baseline
 
 Databases created before Flyway (the local Docker Compose stack and production) already contain every

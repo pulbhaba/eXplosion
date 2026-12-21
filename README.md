@@ -24,6 +24,7 @@ This repository is organized as a Gradle multi-module project.
 - OAuth2 Authorization Server (`spring-security-oauth2-authorization-server:1.5.x`, managed by the Spring Boot BOM)
 - Bearer-token JSON API under `/user/**` and `/admin/**`; `/public/**` is open
 - Token lifetimes and OAuth2 client registration configurable via properties/env vars
+- Optional two-step sign-in (TOTP authenticator apps, single-use recovery codes)
 - Pluggable password reset notification channels (email, SMS, log)
 - CORS enabled and permissive by default (configure for production)
 - Actuator enabled with mappings endpoint exposed
@@ -190,6 +191,18 @@ java -jar auth-api/build/libs/auth-api.jar local-user disable --username alice
 java -jar auth-api/build/libs/auth-api.jar local-user enable --username alice
 ```
 
+Reset two-step sign-in (MFA) for a user who lost both the authenticator and the recovery codes:
+
+```
+java -jar auth-api/build/libs/auth-api.jar local-user mfa-reset --username alice
+```
+
+`mfa-reset` removes the account's authenticator secret and recovery codes and deletes its stored OAuth2
+authorizations (refresh tokens included), so the account signs in with the password alone until the user sets up
+two-step sign-in again. Confirm the user's identity before running it. Hosted-login sessions live in the memory of
+the running service and are not ended by the command; they end on their own or when the service restarts. Access
+tokens already issued stay valid until they expire. The command needs no MFA encryption key.
+
 Use `local-user --help` for the full command reference. Exit status is `0` for success or help, `2` for
 invalid input or duplicate users, and `1` for database or runtime failures.
 
@@ -273,6 +286,18 @@ at least 2048 bits) and keep it out of version control.
   `spring.security.oauth2.resource-owner.jwt.signing-key` is no longer used.
 - See [`docs/05_JWT_Token_Generation_v1.md`](docs/05_JWT_Token_Generation_v1.md#signing-key) for rotation.
 
+Multi-factor authentication (TOTP):
+
+- `app.auth.mfa.encryption-key` (env: `APP_AUTH_MFA_ENCRYPTION_KEY`): Base64 of 32 random bytes, generated with
+  `openssl rand -base64 32`. It encrypts the stored authenticator secrets (AES-256-GCM). Required outside the `dev`
+  and `test` profiles: without it startup fails. A key that is set but is not Base64 of exactly 32 bytes (for
+  example a copied placeholder) fails startup in every profile, `dev` included. Only a missing or empty key falls
+  back, in `dev` and `test` only, to a publicly known development key, with a warning.
+- Back the key up with the database and keep it out of version control. Changing or losing it makes every stored
+  secret unreadable: users with MFA can then not sign in until an operator runs `local-user mfa-reset` for them.
+- `app.auth.mfa.issuer` (env: `APP_AUTH_MFA_ISSUER`, default: `Albedo`): the name authenticator apps show next to
+  the account.
+
 Mobile (public PKCE) client:
 
 - A second client, `albedo-mobile`, is registered on startup when absent. It is a public client (no secret) that
@@ -295,7 +320,7 @@ Mobile (public PKCE) client:
 - `app.auth.mobile.scopes` (env: `APP_AUTH_MOBILE_SCOPES`, default: `read,write`)
 - Registration only happens when the client is absent, so changing these values on an existing database requires
   updating or deleting the stored `oauth2_registered_client` row.
-- `POST /login` is rate limited per client IP like the public endpoints below.
+- `POST /login` and `POST /login/mfa` are each rate limited per client IP like the public endpoints below.
 
 Notifications (Password Reset):
 
@@ -335,6 +360,8 @@ Public endpoint rate limiting:
 Account lockout:
 
 - Failed sign-in attempts are tracked per user. After 5 failures, the account is locked for 15 minutes.
+- Wrong two-step sign-in codes count as failures too. For an account with two-step sign-in, only a completed sign-in
+  (password and code) resets the count.
 - A successful login resets the failure count. An expired lockout is cleared on the next authentication attempt.
 - Configure the threshold with `APP_AUTH_ACCOUNT_LOCKOUT_MAX_FAILED_ATTEMPTS` and duration with
   `APP_AUTH_ACCOUNT_LOCKOUT_DURATION` (ISO-8601 duration, such as `PT15M`).
@@ -391,6 +418,13 @@ grant or revoke any of the three roles and enable or disable accounts under `/ad
   `403`. Account records never include the password.
 - OAuth2 Authorization Server is configured in `AuthorizationServerConfiguration` with registered client details sourced
   from properties. On startup, it writes the client to the database if not present.
+- Two-step sign-in (TOTP, RFC 6238) is optional per account. For an account that has it, every password sign-in
+  asks for a code: the password grant needs `mfa_code`, the hosted `/login` form continues to `/login/mfa`, and a
+  social login linked to the account also stops at `/login/mfa`. HTTP Basic credentials of such an account are
+  refused (`401`). A recovery code can stand in for an authenticator code once.
+- Wrong codes count toward the account lockout like wrong passwords, and `POST /login/mfa` is rate limited per client
+  IP. A code is accepted only once (replay protection). Enabling MFA revokes the account's refresh tokens and login
+  sessions. Details are in `docs/07_Security_Considerations_v1.md`.
 - CORS is enabled with `*` for origins, headers, and methods by default. Harden this for production.
 
 ## REST Endpoints (selected)
@@ -408,6 +442,18 @@ User (any authenticated account):
 - `GET /user/me` — The caller's own account (`AccountDto`, including `displayName`)
 - `PATCH /user/me` — Update `displayName`, `firstName`, `lastName` or `emailAddress` (`409` if the email is taken)
 - `PUT /user/me/password` — Change the password with `{currentPassword, newPassword}`; revokes all refresh tokens
+- `GET /user/me/mfa` — Two-step sign-in status: `{enabled, enabledAt, recoveryCodesRemaining}`
+- `POST /user/me/mfa/setup` — Start setup with `{currentPassword}`; returns `{secret, otpauthUri}` (a new pending
+  secret replaces an older one); `409` when already enabled
+- `POST /user/me/mfa/enable` — Confirm with `{code}`; returns `{recoveryCodes}` (10 codes, shown once) and revokes
+  the account's refresh tokens, stored authorizations and login sessions (issued access tokens stay valid until they
+  expire); `400` for a wrong code, `409` without a pending setup or when already enabled
+- `POST /user/me/mfa/disable` — Turn it off with `{currentPassword, code}` (authenticator or recovery code); `204`
+- `POST /user/me/mfa/recovery-codes` — Replace the recovery codes with `{currentPassword, code}` (authenticator code
+  only); returns 10 new codes
+- In the MFA calls a wrong current password answers `403` (as `PUT /user/me/password`) and counts toward the
+  lockout; a wrong code answers `400`, a missing field `400`, and MFA in the wrong state `409`. Responses that carry
+  the secret or codes are sent with `Cache-Control: no-store`.
 - `POST /user/role-requests` — Request `ROLE_EDITOR`
 - `GET /user/role-requests/me` — List the caller's own role requests
 - `POST /user/logout` — Revoke the caller's tokens
@@ -426,10 +472,23 @@ Admin (`ROLE_ADMIN` only):
 The last enabled `ROLE_ADMIN` account cannot be disabled or lose `ROLE_ADMIN` (`409`). Request and response details
 are in `docs/04_Roles_and_Permissions_v1.md`.
 
+Hosted login:
+
+- `GET /login` and `POST /login` — Sign-in form (CSRF protected)
+- `GET /login/mfa` and `POST /login/mfa` — Second step for an account with two-step sign-in. After a correct
+  password the session is not signed in yet; it holds a pending step for 5 minutes and redirects here. The form
+  posts `code` (authenticator or recovery code) with the `_csrf` token. A correct code rotates the session id,
+  signs in and continues to the saved request (for example `/oauth2/authorize`); a wrong code shows the form again
+  with `401`; an expired step redirects to `/login?expired` and a locked or disabled account to `/login?error`.
+
 Authorization Server (standard endpoints, base at `/oauth2` with issuer configured):
 
 - `/oauth2/authorize` — Authorization endpoint
-- `/oauth2/token` — Token endpoint
+- `/oauth2/token` — Token endpoint. For the password grant of an account with two-step sign-in, add the form
+  parameter `mfa_code` (authenticator or recovery code). The password is checked first (a wrong one stays
+  `invalid_grant`). Without the code the answer is `400 {"error":"mfa_required"}`; a wrong code answers
+  `400 {"error":"invalid_mfa_code"}` and counts as a failed attempt. The client sends username, password and
+  `mfa_code` again in one request.
 - `/oauth2/jwks` — JWKS endpoint
 
 ### Authorization request parameters
