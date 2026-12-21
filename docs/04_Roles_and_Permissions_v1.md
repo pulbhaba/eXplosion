@@ -223,14 +223,16 @@ expires (`app.auth.access-token-ttl`).
   "roles": ["ROLE_EDITOR", "ROLE_USER"],
   "enabled": true,
   "locked": false,
+  "mfaEnabled": true,
   "createdTime": "2026-12-20T10:15:30.123456",
   "lastUpdatedTime": "2026-12-20T11:02:07.654321"
 }
 ```
 
-`roles` is sorted by name. `locked` is `true` while the failed-login lockout blocks sign-in. `firstName`, `lastName`,
-`emailAddress` and `displayName` are `null` when the account has none. The password, its hash and other secrets are never
-included.
+`roles` is sorted by name. `locked` is `true` while the failed-login lockout blocks sign-in (evaluated with the
+application clock). `mfaEnabled` is `true` when the account has two-step sign-in turned on; a setup that was started
+but not confirmed does not count. `firstName`, `lastName`, `emailAddress` and `displayName` are `null` when the
+account has none. The password, its hash and other secrets are never included.
 
 ### GET `/admin/users`
 
@@ -286,6 +288,27 @@ Request body `{"enabled": true}` or `{"enabled": false}`. Enables or disables th
 missing or is not a JSON boolean (strings and numbers such as `"false"` or `0` are refused); `404 Not Found` for an
 unknown username. Enabling an account does not clear a failed-login lockout.
 
+### DELETE `/admin/users/{username}/mfa`
+
+Resets two-step sign-in (MFA) for a user who lost both the authenticator and the recovery codes, and so cannot
+sign in or reach the self-service screens (an emailed password reset does not help, as sign-in still asks for a
+code). No request body. Confirm the user's identity out of band first.
+
+- Removes the authenticator secret, a pending setup and every recovery code. In the same transaction it deletes
+  every stored OAuth2 authorization of the account (refresh tokens included); the account's hosted-login sessions
+  are ended once that has committed. A second sign-in step the user had pending at `/login/mfa` cannot complete
+  afterwards. Access tokens already issued stay valid until they expire.
+- Returns `200 OK` with the updated `AdminUserDto` (`mfaEnabled: false`). The user then signs in with the password
+  alone and can set two-step sign-in up again.
+- `404 Not Found` for an unknown username.
+- `409 Conflict` when the account has neither two-step sign-in nor a pending setup (an account with only a pending
+  setup has it cleared and gets `200 OK`).
+- `409 Conflict` when the target is the administrator's own account: their own two-step sign-in is turned off
+  through the self-service `POST /user/me/mfa/disable`, which asks for the password and a code.
+
+The server command line `local-user mfa-reset` does the same without the session ending and remains for when no
+administrator can sign in.
+
 ### Last administrator
 
 The last enabled account holding `ROLE_ADMIN` cannot lose `ROLE_ADMIN` and cannot be disabled, whether the request
@@ -307,4 +330,5 @@ Errors use the common body:
 ```
 
 Each grant, revoke, enable and disable is logged at `INFO` with the acting admin, the target account, the action and
-whether anything changed.
+whether anything changed. An MFA reset is logged at `INFO` with the acting admin, the target account and how many
+authorizations and sessions it revoked; no secret or code is logged.

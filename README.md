@@ -191,7 +191,9 @@ java -jar auth-api/build/libs/auth-api.jar local-user disable --username alice
 java -jar auth-api/build/libs/auth-api.jar local-user enable --username alice
 ```
 
-Reset two-step sign-in (MFA) for a user who lost both the authenticator and the recovery codes:
+Reset two-step sign-in (MFA) for a user who lost both the authenticator and the recovery codes. An administrator
+normally does this in the app (`DELETE /admin/users/{username}/mfa`, see [REST Endpoints](#rest-endpoints-selected)),
+which also ends the user's hosted-login sessions. The command remains for when no administrator can sign in:
 
 ```
 java -jar auth-api/build/libs/auth-api.jar local-user mfa-reset --username alice
@@ -363,6 +365,10 @@ Account lockout:
 - Wrong two-step sign-in codes count as failures too. For an account with two-step sign-in, only a completed sign-in
   (password and code) resets the count.
 - A successful login resets the failure count. An expired lockout is cleared on the next authentication attempt.
+- Each rejected sign-in request counts once, through the password grant and the hosted form alike. The password
+  grant answers a wrong password and a locked account alike with
+  `400 {"error":"invalid_grant"}`.
+- Lock times are stored and checked in UTC with the application clock, so the server's time zone does not matter.
 - Configure the threshold with `APP_AUTH_ACCOUNT_LOCKOUT_MAX_FAILED_ATTEMPTS` and duration with
   `APP_AUTH_ACCOUNT_LOCKOUT_DURATION` (ISO-8601 duration, such as `PT15M`).
 
@@ -470,6 +476,13 @@ Admin (`ROLE_ADMIN` only):
 - `PUT /admin/users/{username}/roles/{role}` — Grant `ROLE_USER`, `ROLE_EDITOR` or `ROLE_ADMIN`
 - `DELETE /admin/users/{username}/roles/{role}` — Revoke a role
 - `PUT /admin/users/{username}/enabled` — Enable or disable the account with `{"enabled": true|false}`
+- `DELETE /admin/users/{username}/mfa` — Reset two-step sign-in for a user who lost the authenticator and the
+  recovery codes: removes the secret, a pending setup and the recovery codes, revokes the account's refresh tokens
+  and ends its login sessions; returns the updated `AdminUserDto` (`mfaEnabled: false`). `404` unknown account;
+  `409` when the account has neither two-step sign-in nor a pending setup, or is the administrator's own (which goes
+  through the self-service disable). The user then signs in with the password alone and can set it up again
+
+`AdminUserDto` includes `mfaEnabled` (two-step sign-in on) and `locked` (failed-login lockout in force).
 
 The last enabled `ROLE_ADMIN` account cannot be disabled or lose `ROLE_ADMIN` (`409`). Request and response details
 are in `docs/04_Roles_and_Permissions_v1.md`.
@@ -489,10 +502,11 @@ Authorization Server (standard endpoints, base at `/oauth2` with issuer configur
 
 - `/oauth2/authorize` — Authorization endpoint
 - `/oauth2/token` — Token endpoint. For the password grant of an account with two-step sign-in, add the form
-  parameter `mfa_code` (authenticator or recovery code). The password is checked first (a wrong one stays
-  `invalid_grant`). Without the code the answer is `400 {"error":"mfa_required"}`; a wrong code answers
-  `400 {"error":"invalid_mfa_code"}` and counts as a failed attempt. The client sends username, password and
-  `mfa_code` again in one request.
+  parameter `mfa_code` (authenticator or recovery code). The password is checked first: a wrong password, an
+  unknown account and a locked or disabled account all answer `400 {"error":"invalid_grant"}` (RFC 6749 section
+  5.2), with nothing that tells a locked account from a wrong password. Without the code the answer is
+  `400 {"error":"mfa_required"}`; a wrong code answers `400 {"error":"invalid_mfa_code"}` and counts as a failed
+  attempt. The client sends username, password and `mfa_code` again in one request.
 - `/oauth2/jwks` — JWKS endpoint
 
 ### Authorization request parameters

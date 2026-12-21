@@ -33,8 +33,9 @@ Accounts can turn on two-step sign-in with an authenticator app. It is optional 
   profiles the service does not start without it. A key that is set but invalid fails startup in every
   profile, so a placeholder is never silently replaced by the publicly known development key that the
   `dev` and `test` profiles use when no key is set.
-- Changing or losing the key makes stored secrets unreadable; affected users need an operator reset
-  (`local-user mfa-reset`). Back the key up with the database.
+- Changing or losing the key makes stored secrets unreadable; affected users need an administrator reset
+  (`DELETE /admin/users/{username}/mfa`, or `local-user mfa-reset` when no administrator can sign in). Back the
+  key up with the database.
 - Recovery codes are stored as HMAC-SHA256 of the account id and the code, keyed with a key derived
   from the encryption key. A code carries 50 random bits, so a plain unsalted hash could be cracked
   offline for every account at once; with the key kept out of the database a dump does not allow
@@ -57,6 +58,10 @@ Accounts can turn on two-step sign-in with an authenticator app. It is optional 
   changed since the first step, as a password change or reset cannot reach a session that is not
   signed in yet. When MFA was turned off or reset meanwhile, it ends with a redirect to `/login`
   without counting a failure.
+- An administrator can reset another account's MFA (`DELETE /admin/users/{username}/mfa`) for a user who
+  lost the authenticator and the recovery codes. The reset revokes the account's refresh tokens and stored
+  authorizations in the same transaction and then ends its hosted-login sessions. An administrator
+  cannot reset their own MFA this way; that needs the password and a code through the self-service disable.
 - Enabling MFA revokes the account's refresh tokens, stored authorizations and hosted-login sessions,
   so a session an attacker may already hold does not survive. Enabling and the revocation of tokens
   commit together: if the revocation fails, MFA stays off (no unseen recovery codes), and a wrong code
@@ -67,7 +72,5 @@ Accounts can turn on two-step sign-in with an authenticator app. It is optional 
 
 - Access tokens already issued stay valid until they expire (default one hour) after MFA is enabled or
   reset; only refresh tokens and sessions are revoked.
-- The social-login second step is covered by unit tests only, not by an end-to-end test against a
-  provider.
 - `local-user mfa-reset` cannot end hosted-login sessions of the running service; they end on their
   own or when the service restarts.
