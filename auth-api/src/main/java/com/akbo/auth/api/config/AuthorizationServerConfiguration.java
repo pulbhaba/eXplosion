@@ -135,7 +135,11 @@ public class AuthorizationServerConfiguration {
             @Value("${app.auth.mobile.client-id:albedo-mobile}") final String mobileClientId,
             @Value("${app.auth.mobile.redirect-uris:org.akbo.albedo.novels:/oauth2redirect}")
                     final String mobileRedirectUris,
-            @Value("${app.auth.mobile.scopes:read,write}") final String mobileScopes) {
+            @Value("${app.auth.mobile.scopes:read,write}") final String mobileScopes,
+            @Value("${app.auth.cli.client-id:albedo-cli}") final String cliClientId,
+            @Value("${app.auth.cli.redirect-uris:http://127.0.0.1/callback}")
+                    final String cliRedirectUris,
+            @Value("${app.auth.cli.scopes:read,write}") final String cliScopes) {
 
         final Duration accessTokenTtl =
                 parseDuration(accessTokenTtlValue, "app.auth.access-token-ttl");
@@ -186,10 +190,22 @@ public class AuthorizationServerConfiguration {
         }
         if (repository.findByClientId(mobileClientId) == null) {
             repository.save(
-                    mobileClient(
+                    publicPkceClient(
                             mobileClientId,
                             mobileScopes,
                             mobileRedirectUris,
+                            accessTokenTtl,
+                            refreshTokenTtl));
+        }
+        // The command-line tool listens on a loopback address with an ephemeral port. For
+        // loopback IP literals (127.0.0.1, [::1]) the framework ignores the port when matching
+        // the redirect URI (RFC 8252 section 7.3), so one registered URI covers every port.
+        if (repository.findByClientId(cliClientId) == null) {
+            repository.save(
+                    publicPkceClient(
+                            cliClientId,
+                            cliScopes,
+                            cliRedirectUris,
                             accessTokenTtl,
                             refreshTokenTtl));
         }
@@ -197,10 +213,10 @@ public class AuthorizationServerConfiguration {
     }
 
     /**
-     * Public client for the native mobile apps: no secret, PKCE required, authorization code and
-     * refresh grants only, rotating refresh tokens.
+     * Public client for the native mobile apps and the command-line tool: no secret, PKCE required,
+     * authorization code and refresh grants only, rotating refresh tokens.
      */
-    private static RegisteredClient mobileClient(
+    private static RegisteredClient publicPkceClient(
             final String clientId,
             final String scopes,
             final String redirectUris,
@@ -242,7 +258,7 @@ public class AuthorizationServerConfiguration {
     /**
      * Same generators as the framework default, except that public clients also receive a refresh
      * token (the default withholds it) and access tokens carry the {@code roles} claim. Refresh
-     * tokens for the mobile client rotate on every use.
+     * tokens for the public clients rotate on every use.
      */
     @Bean
     public OAuth2TokenGenerator<OAuth2Token> tokenGenerator(

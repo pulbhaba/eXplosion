@@ -11,6 +11,7 @@ flowchart LR
     subgraph clients["Clients"]
         web["Web frontend<br/>(browser, calls /api/...)"]
         mobile["Mobile apps<br/>(public client albedo-mobile)"]
+        cli["Command-line tool<br/>(public client albedo-cli)"]
         svc["Machine clients<br/>(client_credentials)"]
     end
 
@@ -32,7 +33,9 @@ flowchart LR
     proxy -->|"/oauth2, /public, /user, /admin"| chains
     proxy -->|"novels paths, Bearer token"| novels
     mobile -->|"authorize + token"| chains
-    mobile -.->|"Bearer token (rejected today: audience)"| novels
+    mobile -->|"Bearer token"| novels
+    cli -->|"authorize + token"| chains
+    cli -->|"Bearer token"| novels
     svc -->|"token"| chains
     chains --> controllers --> services
     chains --> keys
@@ -94,6 +97,7 @@ created on first start from `app.auth.*` settings:
 |--------|------|--------|----------------|
 | `albedo-client` (`app.auth.client-id`) | Registered as confidential (`client_secret_basic` or `client_secret_post`), but see below | `password`, `refresh_token`, `authorization_code`, `client_credentials` | Reused |
 | `albedo-mobile` (`app.auth.mobile.client-id`) | Public (no secret), PKCE required | `authorization_code`, `refresh_token` | Rotated on every use |
+| `albedo-cli` (`app.auth.cli.client-id`) | Public (no secret), PKCE required, loopback redirect `http://127.0.0.1:<any port>/callback` | `authorization_code`, `refresh_token` | Rotated on every use |
 
 The `albedo-client` secret is not confidential in practice: the web frontend runs the password grant from the
 browser, so the secret ships in the browser bundle. Anyone can authenticate as `albedo-client`, including with the
@@ -255,7 +259,7 @@ flowchart LR
 | `role_update_requests` | `ROLE_EDITOR` requests and their review status | Reviewed under `/admin/promotions` |
 | `revoked_jwt_tokens` | `jti` and expiry of access tokens revoked by `POST /user/logout` | Expired rows are pruned on the next logout |
 | `oauth2_authorization` | Issued codes, access and refresh tokens per authorization | Logout removes the refresh token's authorization; `PUT /user/me/password` and a reset through `POST /public/change-password/` delete all of the account's authorizations in the transaction that saves the password |
-| `oauth2_registered_client` | `albedo-client` and `albedo-mobile` | Saved on first start if missing |
+| `oauth2_registered_client` | `albedo-client`, `albedo-mobile` and `albedo-cli` | Saved on first start if missing |
 | Session registry | Login sessions by account | `PUT /user/me/password` and a reset through `POST /public/change-password/` expire them, so a stale session cannot authorise a new code |
 
 ### How other Albedo services use auth
@@ -269,13 +273,16 @@ flowchart LR
   client's id). `POST /user/logout` revokes the app's tokens but cannot end the browser's login session, so after a
   sign-out the apps send `prompt=login` on the next authorization request to show the login form again (see the
   README's "Authorization request parameters").
+- **Command-line tool (`albedo-cli`):** signs in like the mobile apps, through the hosted login page with the
+  authorization-code flow and PKCE as the public `albedo-cli` client, receiving the code on a loopback redirect
+  (`http://127.0.0.1:<port>/callback`, any port). Its tokens carry `aud=albedo-cli`.
 - **Novels service:** a resource server. It fetches the signing keys from `AUTH_JWKS_URL` (auth's `/oauth2/jwks`),
-  verifies the token signature (RS256), issuer (`AUTH_ISSUER`), and audience (`AUTH_AUDIENCE`), requires `exp`,
+  verifies the token signature (RS256), issuer (`AUTH_ISSUER`), and audience (`AUTH_AUDIENCES`), requires `exp`,
   `iss`, `aud`, `sub`, and `roles`, and authorises reader and writer actions from `ROLE_USER` and `ROLE_EDITOR`.
   Novels does not check auth's revocation list, so a revoked access token stays usable there until it expires.
-  Known limitation: novels accepts a single audience, and the infrastructure configuration sets `AUTH_AUDIENCE` to
-  `albedo-client`, so novels currently rejects mobile tokens (`aud=albedo-mobile`). Tracked in
-  pulbhaba/albedo-infrastructure#6.
+  `AUTH_AUDIENCES` is a comma-separated list; every client whose tokens call novels must be in it. The
+  infrastructure configuration sets `albedo-client,albedo-mobile,albedo-cli` (pulbhaba/albedo-infrastructure#48);
+  a deployment that leaves out `albedo-cli` rejects command-line tool tokens with 401.
 
 ## Technology Stack
 
