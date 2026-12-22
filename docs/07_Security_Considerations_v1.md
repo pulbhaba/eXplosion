@@ -8,6 +8,46 @@ Describe how passwords and sensitive data will be encrypted.
 
 Explain where and how JWT tokens will be stored (e.g., in cookies, local storage).
 
+## Cross-origin requests (CORS)
+
+Browsers may call the service from another origin only when that origin is in the allowlist. The
+policy covers the bearer-token API (`/admin/**`, `/user/**`), the rest of the application
+(`/public/**`, the hosted login) and the preflight (`OPTIONS`) requests of every endpoint. The
+authorization server endpoints (`/oauth2/token` and the other `/oauth2/**` endpoints) do not apply it
+yet: they never send `Access-Control-Allow-Origin`, so a browser page on another origin cannot read
+their responses.
+
+| Property | Environment variable | Default |
+| --- | --- | --- |
+| `app.auth.cors.allowed-origins` | `APP_AUTH_CORS_ALLOWED_ORIGINS` | empty: no other origin |
+| `app.auth.cors.allowed-methods` | `APP_AUTH_CORS_ALLOWED_METHODS` | `GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS` |
+| `app.auth.cors.allowed-headers` | `APP_AUTH_CORS_ALLOWED_HEADERS` | `*` |
+
+- Values are comma separated. An origin is `scheme://host[:port]` and must match exactly: scheme,
+  host and port all count (`https://app.example.com` does not allow `http://app.example.com` or
+  `https://app.example.com:8443`).
+- A request whose `Origin` is not listed, including a preflight, is refused with 403 before any
+  endpoint runs, and gets no `Access-Control-Allow-Origin` header. A request whose `Origin` matches the
+  host and port the service sees is same-origin and is not checked.
+- Credentials (cookies, HTTP authentication) are never allowed cross-origin
+  (`Access-Control-Allow-Credentials` is not sent). Cross-origin API calls carry a bearer token in the
+  `Authorization` header; the hosted login session cookie is never usable from another origin.
+- A wildcard (`*`) allows every origin. It is meant for local experiments only: when the `prod` profile
+  is active and the allowed origins contain `*`, startup fails.
+- Behind a reverse proxy that serves the frontend and forwards `/api/...` to this service, the browser's
+  `Origin` is the frontend's origin, while the host and port the service sees come from the proxied
+  `Host` header and `X-Forwarded-Proto`. When they differ (for example nginx passing `Host $host`,
+  which drops a non-default port, or a dev-server proxy that rewrites the host), the call counts as
+  cross-origin: list the frontend's public origin.
+
+### Albedo profile
+
+The `albedo` profile reads the Albedo web frontend's origins from `APP_AUTH_CORS_ALLOWED_ORIGINS`. With
+the `dev` profile as well and the variable unset, it allows the local frontend dev server
+(`http://localhost:8081` and `http://127.0.0.1:8081`, from `app.auth.albedo.dev-cors-allowed-origins` in
+`application-dev.yaml`). Outside `dev`, set the variable to the frontend's public origin, for example
+`APP_AUTH_CORS_ALLOWED_ORIGINS=https://albedo.example.com`.
+
 ## Multi-factor authentication (TOTP)
 
 Accounts can turn on two-step sign-in with an authenticator app. It is optional per account.
