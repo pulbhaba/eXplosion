@@ -331,6 +331,6 @@ Run tests (if present):
 ./gradlew test
 ```
 
-The suite runs on H2. `application-test.properties` activates the `albedo` profile, since most integration tests
+The suite runs on H2. `application-test.properties` activates the `albedo` profile, a test fixture in `src/test/resources` that mirrors the albedo-auth overlay, since most integration tests
 use the Albedo clients; `ConfiguredClientsIntegrationTest` runs without it. `FlywayMigrationMySqlIntegrationTest` also starts a MySQL 8.0 container with Testcontainers to
 test the migrations; it is skipped when no Docker daemon is available.

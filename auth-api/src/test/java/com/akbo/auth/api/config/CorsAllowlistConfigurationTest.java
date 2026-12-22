@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.env.PropertiesPropertySourceLoader;
-import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.MutablePropertySources;
 import org.springframework.core.env.PropertySource;
@@ -167,12 +166,8 @@ class CorsAllowlistConfigurationTest {
             sources.addLast(load("application-albedo.properties"));
         }
         if (dev) {
-            sources.addLast(
-                    new YamlPropertySourceLoader()
-                            .load(
-                                    "application-dev.yaml",
-                                    new ClassPathResource("application-dev.yaml"))
-                            .get(0));
+            // Test fixture mirroring the overlay's dev file (the main jar has no Albedo fallbacks)
+            sources.addLast(load("application-albedo-dev.properties"));
         }
         sources.addLast(load("application.properties"));
         return environment;

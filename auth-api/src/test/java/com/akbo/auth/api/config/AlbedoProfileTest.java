@@ -9,7 +9,6 @@ import com.akbo.auth.api.oauth.ClientSubjects.SubjectType;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.env.PropertiesPropertySourceLoader;
-import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.MutablePropertySources;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.env.StandardEnvironment;
@@ -30,8 +29,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The {@code albedo} profile reproduces the three clients that were hard-wired before clients were
- * configured, and the Albedo branding; without it nothing Albedo-specific is configured.
+ * The Albedo overlay (mirrored here by the test fixtures application-albedo.properties and
+ * application-albedo-dev.properties, which live in the albedo-auth repository) reproduces the three
+ * clients that were hard-wired before clients were configured, and the Albedo branding; without it
+ * nothing Albedo-specific is configured.
  */
 class AlbedoProfileTest {
 
@@ -128,7 +129,7 @@ class AlbedoProfileTest {
     }
 
     @Test
-    void albedoProfile_withoutDevAndWithoutSecret_failsStartup() throws IOException {
+    void albedoProfile_withoutDevFileAndWithoutSecret_failsStartup() throws IOException {
         StandardEnvironment environment = environment(true, false, Map.of());
 
         assertThatThrownBy(() -> provision(environment))
@@ -138,7 +139,8 @@ class AlbedoProfileTest {
     }
 
     @Test
-    void albedoProfile_withDev_usesTheDevelopmentSecret_andTheVariableWins() throws IOException {
+    void albedoProfile_withDevFile_usesTheDevelopmentSecret_andTheVariableWins()
+            throws IOException {
         String devHash =
                 provision(environment(true, true, Map.of()))
                         .findByClientId("albedo-client")
@@ -159,9 +161,8 @@ class AlbedoProfileTest {
         assertThat(environment.getProperty("app.auth.mfa.issuer")).isEqualTo("Albedo");
         assertThat(environment.getProperty("notification.email.subject"))
                 .isEqualTo("Albedo Auth Password Reset");
-        assertThat(environment.getProperty("spring.banner.location"))
-                .isEqualTo("classpath:albedo-banner.txt");
-        assertThat(new ClassPathResource("albedo-banner.txt").exists()).isTrue();
+        // The banner comes from the overlay's config/albedo-banner.txt, not from this fixture
+        assertThat(environment.getProperty("spring.banner.location")).isNull();
     }
 
     @Test
@@ -205,13 +206,9 @@ class AlbedoProfileTest {
             sources.addLast(load("application-albedo.properties"));
         }
         if (dev) {
-            // Profile order dev,albedo: albedo takes precedence over dev
-            sources.addLast(
-                    new YamlPropertySourceLoader()
-                            .load(
-                                    "application-dev.yaml",
-                                    new ClassPathResource("application-dev.yaml"))
-                            .get(0));
+            // Test fixture mirroring the albedo-auth overlay's config/application-dev.properties;
+            // the eXplosion jar itself carries no Albedo development fallbacks
+            sources.addLast(load("application-albedo-dev.properties"));
         }
         sources.addLast(load("application.properties"));
         return environment;

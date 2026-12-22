@@ -37,10 +37,10 @@ This builds all subprojects and runs tests (if present). The main application li
 From the project root, run the API app:
 
 ```
-SPRING_PROFILES_ACTIVE=dev,albedo ./gradlew :auth-api:bootRun
+./gradlew :auth-api:bootRun
 ```
 
-The application starts by default on `http://localhost:8080`. The `albedo` profile registers the Albedo OAuth
+The application starts by default on `http://localhost:8080`. The `albedo` profile (from the albedo-auth overlay, not the jar) registers the Albedo OAuth
 clients (see [OAuth clients](#oauth-clients)); without it no client is registered.
 
 This needs a local MySQL server with the `auth` database (see Prerequisites).
@@ -70,8 +70,8 @@ docker compose up --build -d
   `AUTH_ISSUER` (passed to auth as `APP_AUTH_ISSUER`), the `APP_AUTH_CLIENT_*`
   web client settings, and the `APP_AUTH_MOBILE_*` and `APP_AUTH_CLI_*` PKCE client settings. They
   map to the properties in [Configuration](#configuration).
-  `SPRING_PROFILES_ACTIVE` must include `albedo` (for example `dev,albedo`):
-  the Albedo clients and branding come from that profile, and the
+  `SPRING_PROFILES_ACTIVE` must include `albedo` (for example `dev,albedo`) and the
+  [albedo-auth](https://github.com/pulbhaba/albedo-auth) overlay must sit in `./config/`: the Albedo clients and branding come from it, and the
   `APP_AUTH_CLIENT_*`, `APP_AUTH_MOBILE_*` and `APP_AUTH_CLI_*` settings only
   take effect with it.
 - Database initialization: the MySQL container creates the `auth` database on
@@ -108,8 +108,7 @@ On startup, the configured roles (see [Roles](#roles)) are inserted via a `Comma
 
 ## Configuration
 
-Most configuration lives in `auth-api/src/main/resources/application.properties` (plus `application-dev.yaml` and
-the Albedo-specific `application-albedo.properties`). You can
+Most configuration lives in `auth-api/src/main/resources/application.properties` (plus `application-dev.yaml`; Albedo's settings are not in the jar, see [Albedo profile](#albedo-profile)). You can
 override properties via environment variables. Important properties:
 
 Database:
@@ -169,14 +168,17 @@ app.auth.clients[0].audiences=api.example.com
 
 ### Albedo profile
 
-`application-albedo.properties` holds everything specific to Albedo. Activate it next to the environment profile,
-for example `SPRING_PROFILES_ACTIVE=dev,albedo` or `prod,albedo`. It configures the three Albedo clients below, the
+Everything specific to Albedo lives in the [albedo-auth](https://github.com/pulbhaba/albedo-auth) repository, an overlay that pins an eXplosion
+release and is not part of the eXplosion jar. It places `config/application-albedo.properties`,
+`config/application-dev.properties` and `config/albedo-banner.txt` next to the jar; Spring Boot loads `./config/`
+relative to the working directory (or use `--spring.config.additional-location=<dir>/`). Activate the profile next to
+the environment profile, for example `SPRING_PROFILES_ACTIVE=dev,albedo` or `prod,albedo`. It configures the three Albedo clients below, the
 MFA issuer `Albedo`, the password-reset subject `Albedo Auth Password Reset`, and the Albedo banner. The existing
 environment variables keep their meaning under it:
 
 - `app.auth.client-id` (env: `APP_AUTH_CLIENT_ID`, default: `albedo-client`)
-- `app.auth.client-secret` (env: `APP_AUTH_CLIENT_SECRET`): required. Only the `dev` profile falls back to the
-  development secret `albedo-secret` (`app.auth.albedo.dev-client-secret`); without the variable and outside `dev`,
+- `app.auth.client-secret` (env: `APP_AUTH_CLIENT_SECRET`): required. Only the overlay's dev file falls back to the
+  development secret `albedo-secret` (`app.auth.albedo.dev-client-secret`, active with the `dev` profile); without the variable and outside `dev`,
   startup fails with "a confidential client requires a secret", so a stored secret is never replaced by the
   public development one.
 - `app.auth.client-scopes` (env: `APP_AUTH_CLIENT_SCOPES`, default: `openid,profile,read,write`)
@@ -495,7 +497,7 @@ The jar will be in `auth-api/build/libs/` (`auth-api.jar`).
   mail) and start the app with your process manager/container. Every profile except `dev` requires
   `AUTH_JWT_RSA_PRIVATE_KEY_FILE` or `AUTH_JWT_RSA_PRIVATE_KEY`. The `prod` profile also refuses to start with any
   development fallback; see [Production-required settings](#production-required-settings).
-- Albedo deployments activate the `albedo` profile next to the environment profile (for example
+- Albedo deployments use the albedo-auth overlay and activate the `albedo` profile next to the environment profile (for example
   `SPRING_PROFILES_ACTIVE=prod,albedo`) and set `APP_AUTH_CLIENT_SECRET`; without the profile no client is
   registered. See [Albedo profile](#albedo-profile).
 

@@ -196,7 +196,7 @@ Tokens are issued by the configured issuer (`app.auth.issuer`, default `http://l
 
 Clients are configured as a list under `app.auth.clients[<i>].*` and provisioned at startup (created when missing,
 updated when they differ from the configuration). None is configured by default; the `albedo` profile
-(`application-albedo.properties`) configures the three Albedo clients. See the README's
+from the [albedo-auth](https://github.com/pulbhaba/albedo-auth) overlay configures the three Albedo clients. See the README's
 [OAuth clients](../README.md#oauth-clients) for every key.
 
 ```
