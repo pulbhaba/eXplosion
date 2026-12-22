@@ -15,7 +15,9 @@ using the Resource Owner Password flow implemented in the API.
 - `password` – authenticates an existing user with username and password.
 - `client_credentials` – service-to-service access (no end user).
 - `refresh_token` – obtain a new access token using a previously issued refresh token.
-- `authorization_code` – available for future UI integrations; requires the redirect URI configured for the client.
+- `authorization_code` – browser, mobile and CLI sign-in through the hosted login page; requires a redirect URI
+  configured for the client, and PKCE for public clients. With the `openid` scope it also returns an ID token (see
+  [OpenID Connect](17_OpenID_Connect_v1.md)).
 
 ### Password Grant Request
 
@@ -63,6 +65,9 @@ The endpoint follows OAuth 2.0 error semantics, e.g.:
 - `invalid_scope`: Requested scope is not registered on the client.
 
 ## Token Structure
+
+This section describes access tokens. ID tokens, issued by the `authorization_code` grant for `openid` requests,
+are described in [OpenID Connect](17_OpenID_Connect_v1.md#id-token); their `aud` is always the client id.
 
 JWT access tokens produced by the server contain:
 
