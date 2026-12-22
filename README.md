@@ -1,4 +1,4 @@
-# Albedo Auth
+# eXplosion
 
 A modular Spring Boot–based authentication and authorization service. It provides:
 
@@ -61,21 +61,21 @@ This builds all subprojects and runs tests (if present). The main application li
 
 ## CI and releases
 
-Auth CI runs `./gradlew clean build` for pull requests targeting `dev`,
+eXplosion CI runs `./gradlew clean build` for pull requests targeting `dev`,
 pushes to `dev`, and semver release tags. Every run verifies the bootable
 `auth-api` JAR and uploads it as a workflow artifact.
 
 Push a semver tag such as `v0.1.0` to publish a GitHub Release containing:
 
-- `albedo-auth-<tag>.jar`
-- `albedo-auth-<tag>.jar.sha256`
+- `explosion-<tag>.jar`
+- `explosion-<tag>.jar.sha256`
 
 The production Compose stack downloads these assets from the tagged release and
 verifies the checksum before building the auth runtime image.
 
 ### Security scans
 
-The `Security scans` workflow runs CodeQL, a Trivy scan of the `auth-api`
+The `eXplosion security scans` workflow runs CodeQL, a Trivy scan of the `auth-api`
 container image (OS packages and Java dependencies), and a gitleaks secret
 scan on pull requests, pushes to `dev`, and weekly. It fails on fixable
 CRITICAL or HIGH vulnerabilities and on unreviewed secrets; findings appear in
@@ -405,14 +405,14 @@ Multi-factor authentication (TOTP):
   back, in `dev` and `test` only, to a publicly known development key, with a warning.
 - Back the key up with the database and keep it out of version control. Changing or losing it makes every stored
   secret unreadable: users with MFA can then not sign in until an operator runs `local-user mfa-reset` for them.
-- `app.auth.mfa.issuer` (env: `APP_AUTH_MFA_ISSUER`, default: `Auth`, `Albedo` with the `albedo` profile): the name
+- `app.auth.mfa.issuer` (env: `APP_AUTH_MFA_ISSUER`, default: `eXplosion`, `Albedo` with the `albedo` profile): the name
   authenticator apps show next to the account.
 
 Notifications (Password Reset):
 
 - `notification.email.enabled` (default: `false`)
 - `notification.email.from-address` (env: `MAIL_FROM_ADDRESS`)
-- `notification.email.subject` (default: `Password Reset`, `Albedo Auth Password Reset` with the `albedo` profile)
+- `notification.email.subject` (default: `eXplosion password reset`, `Albedo Auth Password Reset` with the `albedo` profile)
 - `notification.email.reset-url` (env: `PASSWORD_RESET_URL`, base URL that receives the token param)
 - `notification.sms.enabled` (default: `false`)
 - Spring Mail properties are present but commented; configure `spring.mail.*` and set `notification.email.enabled=true`
@@ -750,7 +750,7 @@ See the `docs/` directory for detailed guides:
 ## Remaining Tasks
 
 Pending tasks and future improvements are tracked as
-[GitHub issues](https://github.com/pulbhaba/albedo-auth/issues).
+[GitHub issues](https://github.com/pulbhaba/eXplosion/issues).
 
 ## License
 

@@ -18,5 +18,5 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "app.auth.mfa")
 public class MfaProperties {
     private String encryptionKey;
-    private String issuer = "Auth";
+    private String issuer = "eXplosion";
 }

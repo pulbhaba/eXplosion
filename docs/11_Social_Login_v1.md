@@ -1,10 +1,10 @@
 # 11. Social Login (Federated Identity)
 
-Albedo Auth supports Social Login (Federated Identity) using OAuth 2.0 and OpenID Connect (OIDC). This allows users to sign in using their existing accounts from providers like Google, Facebook, and GitHub.
+eXplosion supports Social Login (Federated Identity) using OAuth 2.0 and OpenID Connect (OIDC). This allows users to sign in using their existing accounts from providers like Google, Facebook, and GitHub.
 
 ## Overview
 
-Social login is implemented using Spring Security OAuth2 Client. When enabled, users can authenticate via a third-party provider, and Albedo Auth will automatically create or link a local user account based on the information provided by the social provider.
+Social login is implemented using Spring Security OAuth2 Client. When enabled, users can authenticate via a third-party provider, and eXplosion will automatically create or link a local user account based on the information provided by the social provider.
 
 ## Configuration
 
@@ -40,11 +40,11 @@ spring.security.oauth2.client.registration.google.scope=openid,profile,email
 
 ## Flow
 
-1. **Initiate Login**: The client application redirects the user to the Albedo Auth social login initiation endpoint (e.g., `/oauth2/authorization/google`).
+1. **Initiate Login**: The client application redirects the user to the eXplosion social login initiation endpoint (e.g., `/oauth2/authorization/google`).
 2. **Provider Authentication**: The user is redirected to the social provider (e.g., Google) to authenticate and authorize the application.
-3. **Callback**: The provider redirects back to Albedo Auth with an authorization code.
-4. **Token Exchange**: Albedo Auth exchanges the code for an access token and retrieves the user's profile.
-5. **User Mapping**: Albedo Auth maps the social profile to a local `User` entity. If the user does not exist, a new record is created with the provider email address as its username. These usernames are exempt from the local [username policy](03_User_Registration_v1.md#username-policy).
+3. **Callback**: The provider redirects back to eXplosion with an authorization code.
+4. **Token Exchange**: eXplosion exchanges the code for an access token and retrieves the user's profile.
+5. **User Mapping**: eXplosion maps the social profile to a local `User` entity. If the user does not exist, a new record is created with the provider email address as its username. These usernames are exempt from the local [username policy](03_User_Registration_v1.md#username-policy).
 6. **Session/Token Issuance**: A local session is established, or an OAuth2 token is issued to the client.
 
 ## Implementation Details

@@ -1,4 +1,4 @@
-name: Security scans
+name: eXplosion security scans
 
 # Free scanners only: no paid services and no repository secrets.
 # See docs/12_Security_Scanning_v1.md for the gate policy and how to handle
@@ -73,7 +73,7 @@ jobs:
           persist-credentials: false
 
       - name: Build auth-api image
-        run: docker build --pull -f auth-api/Dockerfile -t albedo-auth-api:scan .
+        run: docker build --pull -f auth-api/Dockerfile -t explosion-api:scan .
 
       - name: Compute Trivy cache key
         id: trivy-cache-key
@@ -89,7 +89,7 @@ jobs:
       - name: Export image for scanning
         run: |
           mkdir -p "$RUNNER_TEMP/trivy-cache"
-          docker save albedo-auth-api:scan -o image.tar
+          docker save explosion-api:scan -o image.tar
 
       - name: Report all vulnerabilities (SARIF)
         run: |

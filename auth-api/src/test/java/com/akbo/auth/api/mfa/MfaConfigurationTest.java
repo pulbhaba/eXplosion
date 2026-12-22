@@ -125,7 +125,7 @@ class MfaConfigurationTest {
                             assertThat(context).hasSingleBean(MfaSecretCipher.class);
                             // Neutral default; the albedo profile sets "Albedo"
                             assertThat(context.getBean(MfaProperties.class).getIssuer())
-                                    .isEqualTo("Auth");
+                                    .isEqualTo("eXplosion");
                         });
     }
 }

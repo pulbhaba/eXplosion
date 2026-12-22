@@ -1,0 +1,6 @@
+
+  eXplosion
+  ---------
+  Authentication and authorization service
+  Spring Boot ${spring-boot.version}
+

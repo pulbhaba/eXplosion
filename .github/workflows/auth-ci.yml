@@ -1,4 +1,4 @@
-name: Auth CI
+name: eXplosion CI
 
 on:
   pull_request:
@@ -61,7 +61,7 @@ jobs:
           fi
 
           mkdir -p dist
-          asset="albedo-auth-${version}.jar"
+          asset="explosion-${version}.jar"
           cp "$boot_jar" "dist/${asset}"
           (cd dist && sha256sum "${asset}" > "${asset}.sha256")
 

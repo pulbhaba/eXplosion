@@ -2,8 +2,8 @@
 
 ## Unit Tests
 
-Describe your approach to writing unit tests for the auth-service.
+Describe your approach to writing unit tests for eXplosion.
 
 ## Integration Tests
 
-Explain how you will test the integration of the auth-service with other services.
+Explain how you will test the integration of eXplosion with other services.
