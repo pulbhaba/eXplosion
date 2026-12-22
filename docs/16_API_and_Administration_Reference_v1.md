@@ -24,7 +24,8 @@ of eXplosion. The [README](../README.md) has an overview.
 - Wrong codes count toward the account lockout like wrong passwords, and `POST /login/mfa` is rate limited per client
   IP. A code is accepted only once (replay protection). Enabling MFA revokes the account's refresh tokens and login
   sessions. Details are in [`07_Security_Considerations_v1.md`](07_Security_Considerations_v1.md).
-- CORS is enabled with `*` for origins, headers, and methods by default. Harden this for production.
+- CORS allows only the origins in `APP_AUTH_CORS_ALLOWED_ORIGINS` (empty by default: no other origin); a wildcard is
+  refused under `prod`. See [`07_Security_Considerations_v1.md`](07_Security_Considerations_v1.md#cross-origin-requests-cors).
 
 ## REST Endpoints (selected)
 
@@ -305,7 +306,7 @@ non-compliant names.
 
 ## Development Notes
 
-- Default password encoder: `BCryptPasswordEncoder(8)`
+- Password hashing: Argon2id by default (`app.auth.password-hashing.*`); older bcrypt hashes are upgraded on sign-in. See [`07_Security_Considerations_v1.md`](07_Security_Considerations_v1.md#password-storage).
 - Model mapping via `org.modelmapper:modelmapper`
 - ID encoding utilities via `org.sqids:sqids`
 - Logging level defaults to INFO; tweak via `logging.level.*` in properties

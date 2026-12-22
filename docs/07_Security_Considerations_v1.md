@@ -76,10 +76,10 @@ Explain where and how JWT tokens will be stored (e.g., in cookies, local storage
 
 Browsers may call the service from another origin only when that origin is in the allowlist. The
 policy covers the bearer-token API (`/admin/**`, `/user/**`), the rest of the application
-(`/public/**`, the hosted login) and the preflight (`OPTIONS`) requests of every endpoint. The
-authorization server endpoints (`/oauth2/token` and the other `/oauth2/**` endpoints) do not apply it
-yet: they never send `Access-Control-Allow-Origin`, so a browser page on another origin cannot read
-their responses.
+(`/public/**`, the hosted login), the authorization server endpoints (`/oauth2/token` and the other
+`/oauth2/**` endpoints) and the preflight (`OPTIONS`) requests of every endpoint. A browser page on an
+allowed origin can read the token endpoint's responses; a request from any other origin is refused
+with `403`.
 
 | Property | Environment variable | Default |
 | --- | --- | --- |
