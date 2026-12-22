@@ -63,9 +63,14 @@ public class CompositeEmailVerificationNotificationService
                 "email".equalsIgnoreCase(activeProvider) ? emailSenders.getIfUnique() : null;
         if (sender == null) {
             if (!"logging".equalsIgnoreCase(activeProvider)) {
+                // Never write a live verification link to the log because email is
+                // misconfigured: only the explicitly chosen logging provider prints it.
                 log.warn(
-                        "No email provider is active for provider {}; falling back to logging.",
-                        activeProvider);
+                        "No email provider is active for provider {}; the email verification"
+                                + " link for user {} was not sent.",
+                        activeProvider,
+                        user.getUsername());
+                return;
             }
             log.info(
                     "Email verification link for user {} would be delivered to {}: {}",
