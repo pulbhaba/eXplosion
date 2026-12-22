@@ -69,8 +69,15 @@ consumers should use the authorization code flow with PKCE. The `albedo` profile
 **CORS.** `app.auth.cors.allowed-origins` lists the browser origins that may call the service. It is empty by
 default and a wildcard is refused under `prod`.
 
-**Email verification and social account linking.** See [docs/07](07_Security_Considerations_v1.md) once #93 is
-merged.
+**Email verification and social account linking.** Set `app.auth.email-verification.link-base-url` to a page of
+your application that reads the token from its URL and posts it to `POST /public/email-verification`; tune
+`token-ttl` (default `PT24H`) and `resend-interval` (default `PT1M`), and brand the message with
+`notification.email.verification.subject` and `.body-template`. Choose `app.auth.social.linking-policy`: `never`,
+`verified-email` (default) or `verified-provider-email`; only Google's `email_verified` is trusted unless you set
+`app.auth.social-login.providers.<id>.trust-email-verified`. See
+[Email verification](07_Security_Considerations_v1.md#email-verification),
+[Account linking policy](11_Social_Login_v1.md#account-linking-policy) and the
+[settings](15_Configuration_and_Deployment_Reference_v1.md#other-settings).
 
 **Secrets and the production check.** Under the `prod` profile the service refuses to start while a development
 fallback is in place: signing key, MFA key, encryption secret and salt, database password, CORS and weak client
