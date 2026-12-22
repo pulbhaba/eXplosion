@@ -13,10 +13,8 @@ spring:
 app:
   auth:
     issuer: http://localhost:8080
-    client-id: albedo-client
-    client-secret: albedo-secret
-    client-scopes: openid,profile,read,write
-    client-redirect-uri: http://127.0.0.1:8080/login/oauth2/code/albedo-client
+    # OAuth clients come from the albedo profile (SPRING_PROFILES_ACTIVE=dev,albedo) or from
+    # app.auth.clients[<i>].* entries of your own.
     access-token-ttl: PT1H
     refresh-token-ttl: PT12H
     jwt:

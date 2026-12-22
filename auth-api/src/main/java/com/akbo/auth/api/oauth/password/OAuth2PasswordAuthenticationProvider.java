@@ -1,6 +1,7 @@
 package com.akbo.auth.api.oauth.password;
 
 import com.akbo.auth.api.oauth.AccountNameClaim;
+import com.akbo.auth.api.oauth.ClientAudiences;
 import com.akbo.auth.api.security.mfa.MfaCodeVerifier;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
@@ -136,7 +137,7 @@ public class OAuth2PasswordAuthenticationProvider implements AuthenticationProvi
                 JwtClaimsSet.builder()
                         .issuer(issuer)
                         .subject(userAuth.getName())
-                        .audience(Collections.singletonList(registeredClient.getClientId()))
+                        .audience(ClientAudiences.of(registeredClient))
                         .issuedAt(issuedAt)
                         .expiresAt(expiresAt)
                         .claim(OAuth2ParameterNames.SCOPE, scopeValue)

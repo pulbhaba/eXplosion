@@ -1,5 +1,6 @@
 package com.akbo.auth.api.config;
 
+import com.akbo.auth.api.oauth.ClientAudiences;
 import com.akbo.auth.api.oauth.password.OAuth2PasswordAuthenticationProvider;
 import com.akbo.auth.api.oauth.password.PasswordAuthenticationConverter;
 import com.akbo.auth.api.oauth.publicclient.PublicClientRefreshAuthenticationConverter;
@@ -12,6 +13,7 @@ import com.akbo.auth.api.service.TokenLogoutService;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
@@ -23,8 +25,6 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.oauth2.core.AuthorizationGrantType;
-import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
@@ -36,14 +36,12 @@ import org.springframework.security.oauth2.server.authorization.JdbcOAuth2Author
 import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationConsentService;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
+import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.client.JdbcRegisteredClientRepository;
-import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.config.annotation.web.configuration.OAuth2AuthorizationServerConfiguration;
 import org.springframework.security.oauth2.server.authorization.config.annotation.web.configurers.OAuth2AuthorizationServerConfigurer;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
-import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
-import org.springframework.security.oauth2.server.authorization.settings.TokenSettings;
 import org.springframework.security.oauth2.server.authorization.token.DelegatingOAuth2TokenGenerator;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.JwtGenerator;
@@ -55,10 +53,8 @@ import org.springframework.security.web.authentication.LoginUrlAuthenticationEnt
 import org.springframework.security.web.authentication.preauth.AbstractPreAuthenticatedProcessingFilter;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 
-import java.time.Duration;
-import java.time.format.DateTimeParseException;
-
 @Configuration
+@EnableConfigurationProperties(AuthClientsProperties.class)
 public class AuthorizationServerConfiguration {
 
     @Bean
@@ -120,152 +116,41 @@ public class AuthorizationServerConfiguration {
         return http.build();
     }
 
+    /**
+     * Clients are stored in the database and provisioned from {@code app.auth.clients} at startup
+     * (see {@link ConfiguredClientProvisioner}). Without configured clients none is registered.
+     */
     @Bean
     public RegisteredClientRepository registeredClientRepository(
             final JdbcTemplate jdbcTemplate,
             final PasswordEncoder passwordEncoder,
-            @Value("${app.auth.client-id:albedo-client}") final String clientId,
-            @Value("${app.auth.client-secret:albedo-secret}") final String clientSecret,
-            @Value("${app.auth.client-scopes:openid,profile,read,write}") final String scopes,
-            @Value(
-                            "${app.auth.client-redirect-uri:http://127.0.0.1:8080/login/oauth2/code/albedo-client}")
-                    final String redirectUri,
-            @Value("${app.auth.access-token-ttl:PT1H}") final String accessTokenTtlValue,
-            @Value("${app.auth.refresh-token-ttl:PT12H}") final String refreshTokenTtlValue,
-            @Value("${app.auth.mobile.client-id:albedo-mobile}") final String mobileClientId,
-            @Value("${app.auth.mobile.redirect-uris:org.akbo.albedo.novels:/oauth2redirect}")
-                    final String mobileRedirectUris,
-            @Value("${app.auth.mobile.scopes:read,write}") final String mobileScopes,
-            @Value("${app.auth.cli.client-id:albedo-cli}") final String cliClientId,
-            @Value("${app.auth.cli.redirect-uris:http://127.0.0.1/callback}")
-                    final String cliRedirectUris,
-            @Value("${app.auth.cli.scopes:read,write}") final String cliScopes) {
-
-        final Duration accessTokenTtl =
-                parseDuration(accessTokenTtlValue, "app.auth.access-token-ttl");
-        final Duration refreshTokenTtl =
-                parseDuration(refreshTokenTtlValue, "app.auth.refresh-token-ttl");
-
-        final TokenSettings tokenSettings =
-                TokenSettings.builder()
-                        .accessTokenTimeToLive(accessTokenTtl)
-                        .refreshTokenTimeToLive(refreshTokenTtl)
-                        .reuseRefreshTokens(true)
-                        .build();
-
-        final ClientSettings clientSettings =
-                ClientSettings.builder()
-                        .requireAuthorizationConsent(false)
-                        .requireProofKey(false)
-                        .build();
-
-        @SuppressWarnings("deprecation")
-        final RegisteredClient.Builder clientBuilder =
-                RegisteredClient.withId(clientId)
-                        .clientId(clientId)
-                        .clientSecret(passwordEncoder.encode(clientSecret))
-                        .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
-                        .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_POST)
-                        .authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
-                        .authorizationGrantType(AuthorizationGrantType.PASSWORD)
-                        .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
-                        .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
-                        .tokenSettings(tokenSettings)
-                        .clientSettings(clientSettings)
-                        .redirectUri(redirectUri);
-
-        for (final String scope : scopes.split(",")) {
-            final String trimmed = scope.trim();
-            if (!trimmed.isEmpty()) {
-                clientBuilder.scope(trimmed);
-            }
-        }
-
-        final RegisteredClient registeredClient = clientBuilder.build();
-
+            final AuthClientsProperties authClientsProperties) {
         final JdbcRegisteredClientRepository repository =
                 new JdbcRegisteredClientRepository(jdbcTemplate);
-        if (repository.findByClientId(clientId) == null) {
-            repository.save(registeredClient);
-        }
-        if (repository.findByClientId(mobileClientId) == null) {
-            repository.save(
-                    publicPkceClient(
-                            mobileClientId,
-                            mobileScopes,
-                            mobileRedirectUris,
-                            accessTokenTtl,
-                            refreshTokenTtl));
-        }
-        // The command-line tool listens on a loopback address with an ephemeral port. For
-        // loopback IP literals (127.0.0.1, [::1]) the framework ignores the port when matching
-        // the redirect URI (RFC 8252 section 7.3), so one registered URI covers every port.
-        if (repository.findByClientId(cliClientId) == null) {
-            repository.save(
-                    publicPkceClient(
-                            cliClientId,
-                            cliScopes,
-                            cliRedirectUris,
-                            accessTokenTtl,
-                            refreshTokenTtl));
-        }
+        new ConfiguredClientProvisioner(authClientsProperties, passwordEncoder)
+                .provision(repository);
         return repository;
     }
 
     /**
-     * Public client for the native mobile apps and the command-line tool: no secret, PKCE required,
-     * authorization code and refresh grants only, rotating refresh tokens.
-     */
-    private static RegisteredClient publicPkceClient(
-            final String clientId,
-            final String scopes,
-            final String redirectUris,
-            final Duration accessTokenTtl,
-            final Duration refreshTokenTtl) {
-        final RegisteredClient.Builder builder =
-                RegisteredClient.withId(clientId)
-                        .clientId(clientId)
-                        .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
-                        .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
-                        .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
-                        .tokenSettings(
-                                TokenSettings.builder()
-                                        .accessTokenTimeToLive(accessTokenTtl)
-                                        .refreshTokenTimeToLive(refreshTokenTtl)
-                                        .reuseRefreshTokens(false)
-                                        .build())
-                        .clientSettings(
-                                ClientSettings.builder()
-                                        .requireAuthorizationConsent(false)
-                                        .requireProofKey(true)
-                                        .build());
-
-        for (final String redirectUri : redirectUris.split(",")) {
-            final String trimmed = redirectUri.trim();
-            if (!trimmed.isEmpty()) {
-                builder.redirectUri(trimmed);
-            }
-        }
-        for (final String scope : scopes.split(",")) {
-            final String trimmed = scope.trim();
-            if (!trimmed.isEmpty()) {
-                builder.scope(trimmed);
-            }
-        }
-        return builder.build();
-    }
-
-    /**
      * Same generators as the framework default, except that public clients also receive a refresh
-     * token (the default withholds it) and access tokens carry the {@code roles} claim. Refresh
-     * tokens for the public clients rotate on every use.
+     * token (the default withholds it) and access tokens carry the {@code roles} claim and the
+     * client's configured audiences as {@code aud}. Refresh tokens for the public clients rotate on
+     * every use.
      */
     @Bean
     public OAuth2TokenGenerator<OAuth2Token> tokenGenerator(
             final org.springframework.security.oauth2.jwt.JwtEncoder jwtEncoder,
             final OAuth2TokenCustomizer<JwtEncodingContext> rolesClaimCustomizer) {
         final JwtGenerator jwtGenerator = new JwtGenerator(jwtEncoder);
-        jwtGenerator.setJwtCustomizer(rolesClaimCustomizer);
+        jwtGenerator.setJwtCustomizer(
+                context -> {
+                    rolesClaimCustomizer.customize(context);
+                    if (OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())) {
+                        context.getClaims()
+                                .audience(ClientAudiences.of(context.getRegisteredClient()));
+                    }
+                });
         final OAuth2AccessTokenGenerator accessTokenGenerator = new OAuth2AccessTokenGenerator();
         return new DelegatingOAuth2TokenGenerator(
                 jwtGenerator, accessTokenGenerator, new PublicClientRefreshTokenGenerator());
@@ -327,15 +212,6 @@ public class AuthorizationServerConfiguration {
         final MediaTypeRequestMatcher matcher = new MediaTypeRequestMatcher(MediaType.TEXT_HTML);
         matcher.setIgnoredMediaTypes(java.util.Set.of(MediaType.ALL));
         return matcher;
-    }
-
-    private static Duration parseDuration(final String value, final String propertyName) {
-        try {
-            return Duration.parse(value);
-        } catch (final DateTimeParseException ex) {
-            throw new IllegalArgumentException(
-                    "Invalid duration for property '" + propertyName + "': " + value, ex);
-        }
     }
 
     private static OAuth2TokenValidator<org.springframework.security.oauth2.jwt.Jwt>
