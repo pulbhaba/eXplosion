@@ -38,7 +38,7 @@ Public (no auth):
 User (any authenticated account):
 
 - `GET /user/{username}` — Fetch an account record (`UserDto`); the account itself or `ROLE_ADMIN` only
-- `GET /user/me` — The caller's own account (`AccountDto`, including `displayName`)
+- `GET /user/me` — The caller's own account (`AccountDto`, including `displayName` and the immutable `subject`)
 - `PATCH /user/me` — Update `displayName`, `firstName`, `lastName` or `emailAddress` (`409` if the email is taken)
 - `PUT /user/me/password` — Change the password with `{currentPassword, newPassword}`; revokes all refresh tokens
 - `GET /user/me/mfa` — Two-step sign-in status: `{enabled, enabledAt, recoveryCodesRemaining}`
@@ -75,7 +75,8 @@ Admin (`ROLE_ADMIN` only):
   `409` when the account has neither two-step sign-in nor a pending setup, or is the administrator's own (which goes
   through the self-service disable). The user then signs in with the password alone and can set it up again
 
-`AdminUserDto` includes `mfaEnabled` (two-step sign-in on) and `locked` (failed-login lockout in force).
+`AdminUserDto` includes `mfaEnabled` (two-step sign-in on), `locked` (failed-login lockout in force) and `subject`
+(the account's immutable opaque subject).
 
 The last enabled `ROLE_ADMIN` account cannot be disabled or lose `ROLE_ADMIN` (`409`). Request and response details
 are in [`04_Roles_and_Permissions_v1.md`](04_Roles_and_Permissions_v1.md).

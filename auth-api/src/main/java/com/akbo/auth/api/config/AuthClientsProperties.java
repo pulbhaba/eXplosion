@@ -1,5 +1,6 @@
 package com.akbo.auth.api.config;
 
+import com.akbo.auth.api.oauth.ClientSubjects.SubjectType;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -67,6 +68,12 @@ public class AuthClientsProperties {
 
         /** The {@code aud} of the client's access tokens; empty means the client id alone. */
         private List<String> audiences = new ArrayList<>();
+
+        /**
+         * The {@code sub} of the client's tokens: {@code opaque} (default), the account's immutable
+         * opaque subject, or {@code username}, the username as before opaque subjects existed.
+         */
+        private SubjectType subjectType = SubjectType.OPAQUE;
 
         /** Whether PKCE is required; unset means required for public and not for confidential. */
         private Boolean requirePkce;

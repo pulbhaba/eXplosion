@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.akbo.auth.api.config.AuthClientsProperties;
 import com.akbo.auth.api.config.ConfiguredClientProvisioner;
 import com.akbo.auth.api.service.UserService;
+import com.akbo.auth.dao.repository.UserRepository;
 import com.akbo.auth.dto.Role;
 import com.akbo.auth.dto.UserDto;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -70,6 +71,7 @@ class ConfiguredClientsIntegrationTest {
     @Autowired AuthClientsProperties authClientsProperties;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired UserService userService;
+    @Autowired UserRepository userRepository;
 
     @Test
     void onlyTheConfiguredClientsAreRegistered() {
@@ -105,7 +107,10 @@ class ConfiguredClientsIntegrationTest {
                                 .param("scope", "read"));
 
         assertThat(jwt.getAudience()).containsExactly("novels-api", "reports-api");
-        assertThat(jwt.getSubject()).isEqualTo(USERNAME);
+        // A configured client without a subject type gets the opaque subject
+        assertThat(jwt.getSubject())
+                .isEqualTo(userRepository.findByUsername(USERNAME).orElseThrow().getSubject());
+        assertThat(jwt.getClaimAsString("preferred_username")).isEqualTo(USERNAME);
     }
 
     @Test

@@ -271,6 +271,10 @@ class JwtFlowIntegrationTest {
         Jwt original = jwtDecoder.decode(accessToken);
         Jwt renewed = jwtDecoder.decode(refreshedAccessToken);
         assertThat(renewed.getSubject(), equalTo("testuser"));
+        // The albedo profile keeps the username as sub and adds it as preferred_username
+        assertThat(original.getSubject(), equalTo("testuser"));
+        assertThat(original.getClaimAsString("preferred_username"), equalTo("testuser"));
+        assertThat(renewed.getClaimAsString("preferred_username"), equalTo("testuser"));
         assertThat(renewed.getClaimAsStringList("roles"), contains("ROLE_USER"));
         assertThat(renewed.getIssuer(), equalTo(original.getIssuer()));
         assertThat(renewed.getAudience(), equalTo(original.getAudience()));

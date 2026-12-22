@@ -1,6 +1,7 @@
 package com.akbo.auth.api.config;
 
 import com.akbo.auth.api.oauth.ClientAudiences;
+import com.akbo.auth.api.oauth.ClientSubjects;
 import com.akbo.auth.api.oauth.oidc.AccountUserInfoMapper;
 import com.akbo.auth.api.oauth.password.OAuth2PasswordAuthenticationProvider;
 import com.akbo.auth.api.oauth.password.PasswordAuthenticationConverter;
@@ -12,6 +13,7 @@ import com.akbo.auth.api.security.ExpiredLoginSessionFilter;
 import com.akbo.auth.api.security.mfa.MfaCodeVerifier;
 import com.akbo.auth.api.service.TokenLogoutService;
 import com.akbo.auth.api.service.UserService;
+import com.akbo.auth.dao.repository.UserRepository;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,13 +30,16 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.OAuth2Token;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.core.oidc.OidcScopes;
+import org.springframework.security.oauth2.core.oidc.endpoint.OidcParameterNames;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationConsentService;
 import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationService;
@@ -120,7 +125,8 @@ public class AuthorizationServerConfiguration {
                                             userInfo ->
                                                     userInfo.userInfoMapper(
                                                             new AccountUserInfoMapper(
-                                                                    userService))));
+                                                                    userService,
+                                                                    registeredClientRepository))));
         }
 
         // The userinfo endpoint authenticates the caller with its access token. Bearer tokens
@@ -187,13 +193,15 @@ public class AuthorizationServerConfiguration {
      * Same generators as the framework default, except that public clients also receive a refresh
      * token (the default withholds it) and access tokens carry the {@code roles} claim and the
      * client's configured audiences as {@code aud}. ID tokens keep the framework's {@code aud}, the
-     * client id, as OpenID Connect requires. Refresh tokens for the public clients rotate on every
-     * use.
+     * client id, as OpenID Connect requires. Access and ID tokens of an account carry the subject
+     * of the client's subject type and the username as {@code preferred_username}. Refresh tokens
+     * for the public clients rotate on every use.
      */
     @Bean
     public OAuth2TokenGenerator<OAuth2Token> tokenGenerator(
             final org.springframework.security.oauth2.jwt.JwtEncoder jwtEncoder,
-            final OAuth2TokenCustomizer<JwtEncodingContext> rolesClaimCustomizer) {
+            final OAuth2TokenCustomizer<JwtEncodingContext> rolesClaimCustomizer,
+            final UserRepository userRepository) {
         final JwtGenerator jwtGenerator = new JwtGenerator(jwtEncoder);
         jwtGenerator.setJwtCustomizer(
                 context -> {
@@ -202,6 +210,7 @@ public class AuthorizationServerConfiguration {
                         context.getClaims()
                                 .audience(ClientAudiences.of(context.getRegisteredClient()));
                     }
+                    applyAccountSubject(context, userRepository);
                 });
         final OAuth2AccessTokenGenerator accessTokenGenerator = new OAuth2AccessTokenGenerator();
         return new DelegatingOAuth2TokenGenerator(
@@ -250,14 +259,50 @@ public class AuthorizationServerConfiguration {
             final RegisteredClientRepository registeredClientRepository,
             final org.springframework.security.oauth2.jwt.JwtEncoder jwtEncoder,
             final AuthorizationServerSettings authorizationServerSettings,
-            final MfaCodeVerifier mfaCodeVerifier) {
+            final MfaCodeVerifier mfaCodeVerifier,
+            final UserRepository userRepository) {
         return new OAuth2PasswordAuthenticationProvider(
                 authenticationManager,
                 authorizationService,
                 registeredClientRepository,
                 jwtEncoder,
                 authorizationServerSettings,
-                mfaCodeVerifier);
+                mfaCodeVerifier,
+                userRepository);
+    }
+
+    /**
+     * Sets {@code sub} of an account's access or ID token to the subject of the client's subject
+     * type and adds the username as {@code preferred_username}. The framework's default {@code sub}
+     * is the principal name, the username, which the authorization keeps as its principal name.
+     * Client-credentials tokens keep the client id as {@code sub}.
+     */
+    private static void applyAccountSubject(
+            final JwtEncodingContext context, final UserRepository userRepository) {
+        final boolean accessToken = OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType());
+        final boolean idToken =
+                OidcParameterNames.ID_TOKEN.equals(context.getTokenType().getValue());
+        if ((!accessToken && !idToken)
+                || AuthorizationGrantType.CLIENT_CREDENTIALS.equals(
+                        context.getAuthorizationGrantType())) {
+            return;
+        }
+        final String username = context.getPrincipal().getName();
+        final String subject =
+                ClientSubjects.subject(
+                        context.getRegisteredClient(),
+                        username,
+                        () ->
+                                userRepository
+                                        .findSubjectByUsername(username)
+                                        // The account no longer exists: no new token
+                                        .orElseThrow(
+                                                () ->
+                                                        new OAuth2AuthenticationException(
+                                                                new OAuth2Error(
+                                                                        OAuth2ErrorCodes
+                                                                                .INVALID_GRANT))));
+        context.getClaims().subject(subject).claim(ClientSubjects.PREFERRED_USERNAME, username);
     }
 
     private static void advertiseScopes(final OidcProviderConfiguration.Builder configuration) {
