@@ -53,6 +53,10 @@ public class RoleCatalog {
                 throw new IllegalStateException(
                         "app.auth.roles[" + i + "].name is configured twice: " + name);
             }
+            if (Role.ROLE_ADMIN.equals(name) && role.isRequestable()) {
+                throw new IllegalStateException(
+                        "app.auth.roles[" + i + "]: " + Role.ROLE_ADMIN + " cannot be requestable");
+            }
             seen.add(name);
             roles.put(
                     name,

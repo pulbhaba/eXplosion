@@ -93,6 +93,19 @@ class RoleCatalogTest {
     }
 
     @Test
+    void requestableAdmin_failsStartup() {
+        runner.withPropertyValues(
+                        "app.auth.roles[0].name=ROLE_ADMIN", "app.auth.roles[0].requestable=true")
+                .run(
+                        context ->
+                                assertThat(context)
+                                        .hasFailed()
+                                        .getFailure()
+                                        .rootCause()
+                                        .hasMessageContaining("cannot be requestable"));
+    }
+
+    @Test
     void duplicateName_failsStartup() {
         runner.withPropertyValues(
                         "app.auth.roles[0].name=ROLE_EDITOR", "app.auth.roles[1].name=ROLE_EDITOR")
