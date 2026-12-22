@@ -219,6 +219,35 @@ class OidcIntegrationTest {
     }
 
     @Test
+    void authorize_withABearerTokenAndNoSession_redirectsToLoginWithoutACode() throws Exception {
+        MockHttpSession session = login("10.86.0.9");
+        String accessToken =
+                (String) exchange(authorize(session, "openid", "n9")).get("access_token");
+
+        MvcResult result =
+                mockMvc.perform(
+                                get(UriComponentsBuilder.fromPath("/oauth2/authorize")
+                                                .queryParam("response_type", "code")
+                                                .queryParam("client_id", CLIENT_ID)
+                                                .queryParam("redirect_uri", REDIRECT_URI)
+                                                .queryParam("scope", "openid")
+                                                .queryParam("state", "xyz")
+                                                .queryParam("code_challenge", challenge())
+                                                .queryParam("code_challenge_method", "S256")
+                                                .build()
+                                                .encode()
+                                                .toUri())
+                                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                        .andExpect(status().is3xxRedirection())
+                        .andReturn();
+
+        assertThat(result.getResponse().getRedirectedUrl())
+                .doesNotContain("code=")
+                .endsWith("/login");
+        assertThat(userInfo(accessToken, 200)).containsEntry("sub", USERNAME);
+    }
+
+    @Test
     void endSession_logsOutAndRedirectsToTheRegisteredUri() throws Exception {
         MockHttpSession session = login("10.86.0.6");
         String idToken = (String) exchange(authorize(session, "openid", "n3")).get("id_token");

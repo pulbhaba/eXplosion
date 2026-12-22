@@ -54,6 +54,8 @@ import org.springframework.security.oauth2.server.authorization.token.OAuth2Acce
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenGenerator;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.DelegatingAuthenticationEntryPoint;
@@ -121,14 +123,19 @@ public class AuthorizationServerConfiguration {
                                                                     userService))));
         }
 
-        // The userinfo endpoint authenticates the caller with its access token. Only userinfo
-        // answers
-        // a missing or bad token with a Bearer challenge; every other endpoint keeps sending
-        // unauthenticated callers to the hosted login page, whatever they accept.
+        // The userinfo endpoint authenticates the caller with its access token. Bearer tokens
+        // are read only on userinfo, so an access token never authenticates any other endpoint
+        // of this chain. Only userinfo answers a missing or bad token with a Bearer challenge;
+        // every other endpoint keeps sending unauthenticated callers to the hosted login page,
+        // whatever they accept.
         http.oauth2ResourceServer(
                 resourceServer ->
                         resourceServer
                                 .jwt(Customizer.withDefaults())
+                                .bearerTokenResolver(
+                                        userInfoBearerTokenResolver(
+                                                authorizationServerSettings
+                                                        .getOidcUserInfoEndpoint()))
                                 .authenticationEntryPoint(
                                         userInfoEntryPoint(
                                                 authorizationServerSettings
@@ -255,6 +262,13 @@ public class AuthorizationServerConfiguration {
 
     private static void advertiseScopes(final OidcProviderConfiguration.Builder configuration) {
         configuration.scopes(scopes -> scopes.addAll(OIDC_SCOPES));
+    }
+
+    private static BearerTokenResolver userInfoBearerTokenResolver(final String userInfoEndpoint) {
+        final RequestMatcher userInfo =
+                PathPatternRequestMatcher.withDefaults().matcher(userInfoEndpoint);
+        final DefaultBearerTokenResolver delegate = new DefaultBearerTokenResolver();
+        return request -> userInfo.matches(request) ? delegate.resolve(request) : null;
     }
 
     private static AuthenticationEntryPoint userInfoEntryPoint(final String userInfoEndpoint) {
