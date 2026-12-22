@@ -1,4 +1,4 @@
-# Albedo Auth Service Architecture
+# eXplosion Service Architecture
 
 ## High-Level Architecture Diagram
 
@@ -289,7 +289,7 @@ flowchart LR
 
 ## Technology Stack
 
-The Albedo Auth service utilizes the following technologies:
+The eXplosion service utilizes the following technologies:
 
 - **Java 17**: Core programming language.
 - **Spring Boot 3.5.x**: Primary framework.
@@ -302,11 +302,11 @@ The Albedo Auth service utilizes the following technologies:
 
 ## Project Structure
 
-The Albedo Auth service is organized as a multi-module Gradle project:
+The eXplosion service is organized as a multi-module Gradle project:
 
 1. **`auth-client`**
     - Shared module containing DTOs (`UserDto`, `PasswordChangeDto`), custom exceptions, and common utilities (`PasswordTools`).
-    - Intended to be used as a dependency by other services that need to interact with Albedo Auth.
+    - Intended to be used as a dependency by other services that need to interact with eXplosion.
 
 2. **`auth-data`**
     - Data access layer containing JPA entities (`User`, `UserRole`, `PasswordChangeRequest`) and Spring Data repositories.
@@ -364,14 +364,14 @@ The authenticated API surface is intentionally small and composed of:
       `refresh_token`, and `authorization_code` grant types for issuing JWT access tokens.
     - Client authentication uses HTTP Basic or `client_id`/`client_secret` request parameters.
 
-# Albedo Auth Service - Build and Usage Instructions
+# eXplosion Service - Build and Usage Instructions
 
 ## Instructions for Use
 
 1. **Clone the Repository**: Clone the repository to your local machine.
     ```bash
     git clone <repository-url>
-    cd albedo-auth
+    cd eXplosion
     ```
 
 2. **Build the Project**: Use Gradle to build the project.

@@ -1,2 +1,2 @@
-rootProject.name = 'auth-service'
+rootProject.name = 'explosion'
 include('auth-data', 'auth-client', 'auth-api')

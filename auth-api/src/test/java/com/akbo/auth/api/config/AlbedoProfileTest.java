@@ -168,12 +168,12 @@ class AlbedoProfileTest {
 
         assertThat(bind(environment).getClients()).isEmpty();
         assertThat(provision(environment).saves).isZero();
-        assertThat(environment.getProperty("app.auth.mfa.issuer")).isEqualTo("Auth");
+        assertThat(environment.getProperty("app.auth.mfa.issuer")).isEqualTo("eXplosion");
         assertThat(environment.getProperty("notification.email.subject"))
-                .isEqualTo("Password Reset");
+                .isEqualTo("eXplosion password reset");
         assertThat(environment.getProperty("spring.banner.location")).isNull();
-        // No banner.txt: Spring Boot's default banner is shown
-        assertThat(new ClassPathResource("banner.txt").exists()).isFalse();
+        // The neutral eXplosion banner.txt is picked up by Spring Boot's default location
+        assertThat(new ClassPathResource("banner.txt").exists()).isTrue();
         assertThat(environment.getProperty("app.auth.client-id")).isNull();
         assertThat(environment.getProperty("app.auth.client-secret")).isNull();
     }

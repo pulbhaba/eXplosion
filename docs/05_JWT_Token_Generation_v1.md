@@ -1,6 +1,6 @@
 # 5. JWT Token Generation
 
-Albedo Auth exposes the OAuth 2.0 token endpoint provided by Spring Authorization Server.  
+eXplosion exposes the OAuth 2.0 token endpoint provided by Spring Authorization Server.  
 Clients authenticate with their client credentials and, for user login, request tokens
 using the Resource Owner Password flow implemented in the API.
 
@@ -146,14 +146,14 @@ app.auth.clients[0].audiences=novels-api
 
 ## Resource Server Validation
 
-Protected resources in the Albedo Auth API (e.g., endpoints under `/user/**`) act as a Resource Server. They validate the JWT access token provided in the `Authorization` header.
+Protected resources in the eXplosion API (e.g., endpoints under `/user/**`) act as a Resource Server. They validate the JWT access token provided in the `Authorization` header.
 
 - **Header:** `Authorization: Bearer <access_token>`
 - **Validation:** The server uses its configured `JWKSource` to verify the JWT's signature and expiration. It accepts RS256 signatures from the current and, during a rotation, the previous key.
 
 ## JWKS Endpoint
 
-The server exposes its public keys at the JWKS (JSON Web Key Set) endpoint, allowing external resource servers to validate tokens issued by Albedo Auth.
+The server exposes its public keys at the JWKS (JSON Web Key Set) endpoint, allowing external resource servers to validate tokens issued by eXplosion.
 
 - **URL:** `GET /oauth2/jwks`
 - **Response:** Standard JWK Set with the public part of the current signing key and, during a rotation, the

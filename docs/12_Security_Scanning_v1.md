@@ -1,8 +1,8 @@
 # 12. Security Scanning
 
-The `Security scans` workflow (`.github/workflows/security.yml`) runs on pull
+The `eXplosion security scans` workflow (`.github/workflows/security.yml`) runs on pull
 requests to `dev`, pushes to `dev`, every Monday, and on demand. It uses free
-scanners only and needs no repository secrets. The `Auth CI` build workflow is
+scanners only and needs no repository secrets. The `eXplosion CI` build workflow is
 separate and unchanged.
 
 ## Scans
@@ -61,8 +61,8 @@ dependency graph appear under **Security**, **Dependabot**.
 To reproduce a scan locally (Docker required, from the repository root):
 
 ```bash
-docker build -f auth-api/Dockerfile -t albedo-auth-api:scan .
-docker save albedo-auth-api:scan -o image.tar
+docker build -f auth-api/Dockerfile -t explosion-api:scan .
+docker save explosion-api:scan -o image.tar
 docker run --rm -v "$PWD:/work" ghcr.io/aquasecurity/trivy:0.77.0 \
   image --input /work/image.tar --scanners vuln \
   --severity CRITICAL,HIGH --ignore-unfixed \
