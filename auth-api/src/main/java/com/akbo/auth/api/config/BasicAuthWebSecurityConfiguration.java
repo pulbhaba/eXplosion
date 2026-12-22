@@ -1,7 +1,6 @@
 package com.akbo.auth.api.config;
 
 import static org.springframework.security.config.Customizer.withDefaults;
-import static org.springframework.security.crypto.factory.PasswordEncoderFactories.createDelegatingPasswordEncoder;
 import com.akbo.auth.api.oauth.AccountNameClaim;
 import com.akbo.auth.api.security.mfa.MfaCodeVerifier;
 import com.akbo.auth.api.security.mfa.MfaEnforcingAuthenticationProvider;
@@ -36,6 +35,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsPasswordService;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -135,7 +135,9 @@ public class BasicAuthWebSecurityConfiguration {
             UserService userService,
             SessionRegistry sessionRegistry,
             MfaCodeVerifier mfaCodeVerifier,
-            Clock clock)
+            Clock clock,
+            PasswordEncoder passwordEncoder,
+            UserDetailsPasswordService passwordUpgrades)
             throws Exception {
         // Form login and HTTP Basic authenticate through the chain's own manager (which also
         // carries the JWT resource-server provider), so register the user lookup on the chain. The
@@ -144,9 +146,13 @@ public class BasicAuthWebSecurityConfiguration {
         // Basic is refused.
         UserDetailsService accounts =
                 username -> toPrincipal(userService.loadUserByUsername(username));
-        DaoAuthenticationProvider passwordProvider =
-                new DaoAuthenticationProvider(passwordEncoder());
+        DaoAuthenticationProvider passwordProvider = new DaoAuthenticationProvider(passwordEncoder);
         passwordProvider.setUserDetailsService(accounts);
+        // A right password whose stored hash is outdated is re-encoded with the configured
+        // algorithm; the principal stays the plain user type
+        passwordProvider.setUserDetailsPasswordService(
+                (user, newPassword) ->
+                        toPrincipal(passwordUpgrades.updatePassword(user, newPassword)));
         http.authenticationProvider(
                 new MfaEnforcingAuthenticationProvider(passwordProvider, mfaCodeVerifier));
 
@@ -258,11 +264,6 @@ public class BasicAuthWebSecurityConfiguration {
     }
 
     @Bean
-    public PasswordEncoder passwordEncoder() {
-        return createDelegatingPasswordEncoder();
-    }
-
-    @Bean
     public JwtAuthenticationConverter jwtAuthenticationConverter() {
         JwtGrantedAuthoritiesConverter scopeAuthorities = new JwtGrantedAuthoritiesConverter();
         Converter<Jwt, Collection<GrantedAuthority>> authoritiesConverter =
@@ -283,12 +284,22 @@ public class BasicAuthWebSecurityConfiguration {
         return jwtAuthenticationConverter;
     }
 
+    /**
+     * Manager of the password grant. Like the hosted login, it re-encodes an outdated password hash
+     * after a successful sign-in.
+     */
     @Bean
-    public AuthenticationManager authenticationManager(HttpSecurity http, UserService userService)
+    public AuthenticationManager authenticationManager(
+            HttpSecurity http,
+            UserService userService,
+            PasswordEncoder passwordEncoder,
+            UserDetailsPasswordService passwordUpgrades)
             throws Exception {
         AuthenticationManagerBuilder builder =
                 http.getSharedObject(AuthenticationManagerBuilder.class);
-        builder.userDetailsService(userService).passwordEncoder(passwordEncoder());
+        builder.userDetailsService(userService)
+                .passwordEncoder(passwordEncoder)
+                .userDetailsPasswordManager(passwordUpgrades);
         return builder.build();
     }
 
