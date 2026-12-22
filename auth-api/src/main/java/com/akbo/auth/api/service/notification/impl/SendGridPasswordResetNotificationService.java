@@ -1,6 +1,7 @@
 package com.akbo.auth.api.service.notification.impl;
 
 import static java.util.Objects.isNull;
+import com.akbo.auth.api.service.notification.EmailSender;
 import com.akbo.auth.api.service.notification.PasswordResetNotificationService;
 import com.akbo.auth.dao.entity.User;
 import com.sendgrid.Method;
@@ -24,7 +25,8 @@ import java.io.IOException;
 @Service
 @RequiredArgsConstructor
 @Conditional(SendGridPasswordResetNotificationService.SendGridCondition.class)
-public class SendGridPasswordResetNotificationService implements PasswordResetNotificationService {
+public class SendGridPasswordResetNotificationService
+        implements PasswordResetNotificationService, EmailSender {
 
     static class SendGridCondition extends AllNestedConditions {
         SendGridCondition() {
@@ -76,21 +78,31 @@ public class SendGridPasswordResetNotificationService implements PasswordResetNo
                         : user.getUsername();
         final String body = String.format(bodyTemplate, recipientName, resetLink);
 
-        Email from = new Email(fromAddress);
-        Email to = new Email(user.getEmailAddress());
-        Content content = new Content("text/plain", body);
-        Mail mail = new Mail(from, subject, to, content);
+        try {
+            send(user.getEmailAddress(), subject, body);
+        } catch (IllegalStateException ex) {
+            log.error("Failed to send email via SendGrid", ex);
+        }
+    }
 
-        SendGrid sg = new SendGrid(apiKey);
-        Request request = new Request();
+    @Override
+    public void send(final String to, final String mailSubject, final String body) {
+        final Mail mail =
+                new Mail(
+                        new Email(fromAddress),
+                        mailSubject,
+                        new Email(to),
+                        new Content("text/plain", body));
+        final SendGrid sg = new SendGrid(apiKey);
+        final Request request = new Request();
         try {
             request.setMethod(Method.POST);
             request.setEndpoint("mail/send");
             request.setBody(mail.build());
-            Response response = sg.api(request);
+            final Response response = sg.api(request);
             log.info("SendGrid response status code: {}", response.getStatusCode());
         } catch (IOException ex) {
-            log.error("Failed to send email via SendGrid", ex);
+            throw new IllegalStateException("SendGrid request failed", ex);
         }
     }
 

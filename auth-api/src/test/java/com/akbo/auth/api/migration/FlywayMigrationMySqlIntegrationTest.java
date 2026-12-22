@@ -76,6 +76,14 @@ class FlywayMigrationMySqlIntegrationTest {
                 + " foreign key (user_id) references users (id) on delete cascade"
     };
 
+    /** The foreign keys of V8, which the entities do not map (they keep the account id). */
+    private static final String[] V8_FOREIGN_KEYS = {
+        "alter table email_verification_tokens add constraint fk_email_verification_tokens_user"
+                + " foreign key (user_id) references users (id) on delete cascade",
+        "alter table user_federated_identities add constraint fk_user_federated_identities_user"
+                + " foreign key (user_id) references users (id) on delete cascade"
+    };
+
     /** What V6__spring_session.sql changes in Spring Session's MySQL schema script. */
     private static final String[] SESSION_WIDENINGS = {
         "alter table SPRING_SESSION modify PRINCIPAL_NAME varchar(255)",
@@ -156,9 +164,11 @@ class FlywayMigrationMySqlIntegrationTest {
         assertThat(historyType(database, "5")).containsExactly("SQL");
         assertThat(historyType(database, "6")).containsExactly("SQL");
         assertThat(historyType(database, "7")).containsExactly("SQL");
+        assertThat(historyType(database, "8")).containsExactly("SQL");
         assertNoPendingMigrations(database);
         assertSameSchema(database, migratedReference("reference_dev"));
         assertSubjectsBackfilled(database, 2);
+        assertEmailsUnverified(database, 2);
         assertAuthorizationBlobsAreMediumBlob(database);
         assertAuthorizationKept(database);
         assertStoresAttributesLargerThanBlob(database);
@@ -192,9 +202,11 @@ class FlywayMigrationMySqlIntegrationTest {
         assertThat(historyType(database, "5")).containsExactly("SQL");
         assertThat(historyType(database, "6")).containsExactly("SQL");
         assertThat(historyType(database, "7")).containsExactly("SQL");
+        assertThat(historyType(database, "8")).containsExactly("SQL");
         assertNoPendingMigrations(database);
         assertSameSchema(database, migratedReference("reference_v010"));
         assertSubjectsBackfilled(database, 1);
+        assertEmailsUnverified(database, 1);
         assertAuthorizationBlobsAreMediumBlob(database);
         assertAuthorizationKept(database);
         assertThat(
@@ -280,6 +292,10 @@ class FlywayMigrationMySqlIntegrationTest {
         // does not create the foreign keys V4 declares. Add them the same way V4 does.
         jdbc(generated).execute(MFA_FOREIGN_KEYS[0]);
         jdbc(generated).execute(MFA_FOREIGN_KEYS[1]);
+        // The same for the verification links and linked identities of V8
+        for (String foreignKey : V8_FOREIGN_KEYS) {
+            jdbc(generated).execute(foreignKey);
+        }
         // Spring Session's own MySQL script (not entities) with the two widenings V6 makes
         for (String widening : SESSION_WIDENINGS) {
             jdbc(generated).execute(widening);
@@ -347,6 +363,33 @@ class FlywayMigrationMySqlIntegrationTest {
                                 Integer.class,
                                 database))
                 .isEqualTo(1);
+    }
+
+    /**
+     * Every account that existed before V8 starts with an unverified email address, the column is
+     * required, and an insert that does not name it gets false.
+     */
+    private static void assertEmailsUnverified(final String database, final int accounts) {
+        final JdbcTemplate jdbc = jdbc(database);
+        assertThat(jdbc.queryForList("select email_verified from users", Boolean.class))
+                .hasSize(accounts)
+                .containsOnly(false);
+        assertThat(
+                        jdbc.queryForObject(
+                                "select is_nullable from information_schema.columns"
+                                        + " where table_schema = ? and table_name = 'users'"
+                                        + " and column_name = 'email_verified'",
+                                String.class,
+                                database))
+                .isEqualTo("NO");
+        jdbc.update(
+                "insert into users (id, username, failed_login_attempts, subject)"
+                        + " values (900, 'after-v8', 0, uuid())");
+        assertThat(
+                        jdbc.queryForObject(
+                                "select email_verified from users where id = 900", Boolean.class))
+                .isFalse();
+        jdbc.update("delete from users where id = 900");
     }
 
     private static void assertAuthorizationBlobsAreMediumBlob(final String database) {

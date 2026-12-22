@@ -84,8 +84,12 @@ The claims are read from the account as it is stored now, and only those of the 
 | `profile` | `name` (the display name, or the username when none is set, as in the access token's `name`), `preferred_username` (the username), and `given_name` and `family_name` when set. |
 | `email` | `email` and `email_verified`, when the account has an address. |
 
-Email addresses are not verified yet, so `email_verified` is always `false`. Do not treat the address as proof of
-ownership until verification is available.
+`email_verified` is the account's stored flag, read when userinfo is called: `true` only after the owner used a
+verification link sent to the current address (see
+[Email verification](07_Security_Considerations_v1.md#email-verification)), or when a social sign-up created the
+account from a provider-verified address. Any change of the address makes it `false` again at once. Accounts that
+existed before the V8 migration start unverified. ID tokens carry no `email` or `email_verified` claim; read them
+from userinfo.
 
 Errors:
 

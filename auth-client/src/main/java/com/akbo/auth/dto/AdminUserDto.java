@@ -17,6 +17,10 @@ public class AdminUserDto {
     private String firstName;
     private String lastName;
     private String emailAddress;
+
+    /** Whether the owner proved control of the email address. */
+    private boolean emailVerified;
+
     private String displayName;
 
     /** The roles the account holds, in a stable order. */

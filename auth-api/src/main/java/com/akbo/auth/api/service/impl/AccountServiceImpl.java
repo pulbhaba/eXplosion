@@ -153,6 +153,7 @@ public class AccountServiceImpl implements AccountService {
         dto.setFirstName(user.getFirstName());
         dto.setLastName(user.getLastName());
         dto.setEmailAddress(user.getEmailAddress());
+        dto.setEmailVerified(user.isEmailVerified());
         dto.setDisplayName(user.getDisplayName());
         final List<String> roles =
                 user.getAuthorities() == null

@@ -1,7 +1,9 @@
 package com.akbo.auth.api.controller;
 
+import com.akbo.auth.api.service.EmailVerificationService;
 import com.akbo.auth.api.service.PasswordService;
 import com.akbo.auth.api.service.UserService;
+import com.akbo.auth.dto.EmailVerificationDto;
 import com.akbo.auth.dto.PasswordChangeDto;
 import com.akbo.auth.dto.Role;
 import com.akbo.auth.dto.UserDto;
@@ -21,6 +23,7 @@ public class PublicController {
     private final PasswordService passwordService;
     private final UserService userService;
     private final RegisteredClientRepository registeredClientRepository;
+    private final EmailVerificationService emailVerificationService;
 
     @PostMapping("change-password/")
     public Map<String, String> changePassword(
@@ -31,6 +34,17 @@ public class PublicController {
     @GetMapping("user/{username}/reset-password")
     public void requestPasswordReset(@PathVariable("username") final String username) {
         passwordService.RequestPasswordChange(username);
+    }
+
+    /**
+     * Uses an email verification link: {@code {"token": "<token from the link>"}}. {@code 400} with
+     * a message for an unknown, used or expired link, or one sent to an address the account no
+     * longer has.
+     */
+    @PostMapping("email-verification")
+    public Map<String, String> verifyEmail(@RequestBody final EmailVerificationDto request) {
+        emailVerificationService.verify(request.getToken());
+        return Map.of("message", "Email address verified.");
     }
 
     @PostMapping("user/register")

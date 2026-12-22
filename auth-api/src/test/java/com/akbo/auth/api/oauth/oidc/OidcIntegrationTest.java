@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import com.akbo.auth.api.service.UserService;
+import com.akbo.auth.dao.entity.User;
 import com.akbo.auth.dao.repository.UserRepository;
 import com.akbo.auth.dto.Role;
 import com.akbo.auth.dto.UserDto;
@@ -176,6 +177,36 @@ class OidcIntegrationTest {
                 .containsEntry("family_name", "Lovelace")
                 .containsEntry("email", EMAIL)
                 .containsEntry("email_verified", false);
+    }
+
+    @Test
+    void userInfo_emailVerified_isTheStoredValue() throws Exception {
+        User account = userRepository.findByUsername(USERNAME).orElseThrow();
+        account.setEmailVerified(true);
+        userRepository.save(account);
+        try {
+            MockHttpSession session = login("10.86.0.40");
+            String accessToken =
+                    (String)
+                            exchange(authorize(session, "openid email", "n40")).get("access_token");
+
+            assertThat(userInfo(accessToken, 200))
+                    .containsEntry("email", EMAIL)
+                    .containsEntry("email_verified", true);
+
+            // Read when userinfo is called: a changed address is unverified at once
+            account = userRepository.findByUsername(USERNAME).orElseThrow();
+            account.setEmailAddress("changed-" + EMAIL);
+            userRepository.save(account);
+            assertThat(userInfo(accessToken, 200))
+                    .containsEntry("email", "changed-" + EMAIL)
+                    .containsEntry("email_verified", false);
+        } finally {
+            account = userRepository.findByUsername(USERNAME).orElseThrow();
+            account.setEmailAddress(EMAIL);
+            account.setEmailVerified(false);
+            userRepository.save(account);
+        }
     }
 
     @Test

@@ -55,6 +55,15 @@ What the code does today:
   for the hosted login, the password grant and social login. Authenticator secrets are encrypted at rest
   (AES-256-GCM).
 - Social login with Google, Facebook and GitHub through Spring Security OAuth2 Client (opt-in).
+- Email verification ([#93](https://github.com/pulbhaba/eXplosion/issues/93)): `POST /user/me/email-verification`
+  sends a single-use, expiring link and `POST /public/email-verification` uses it; changing the address clears the
+  flag, and userinfo's `email_verified` is the stored value. See
+  [Email verification](docs/07_Security_Considerations_v1.md#email-verification).
+- Social account linking policy ([#93](https://github.com/pulbhaba/eXplosion/issues/93)):
+  `app.auth.social.linking-policy` (`never`, `verified-email` by default, or `verified-provider-email`) decides when
+  a social identity may link to an existing account, and only provider-verified addresses count (Google by default;
+  others with `app.auth.social-login.providers.<id>.trust-email-verified`). See
+  [Account linking policy](docs/11_Social_Login_v1.md#account-linking-policy).
 - Password hashing with Argon2id by default ([#90](https://github.com/pulbhaba/eXplosion/issues/90)): the algorithm
   and its parameters are configurable, and hashes made with bcrypt are upgraded on the user's next sign-in.
 - Password policy, account lockout after repeated failed sign-ins, and per-IP rate limiting of registration,
@@ -90,12 +99,7 @@ What the code does today:
 
 ## Roadmap
 
-Planned work, tracked as GitHub issues:
-
-- [#93](https://github.com/pulbhaba/eXplosion/issues/93) Verify email ownership and add a social account linking
-  policy
-
-See all [open issues](https://github.com/pulbhaba/eXplosion/issues).
+Planned work is tracked as [open issues](https://github.com/pulbhaba/eXplosion/issues).
 
 ## Quick start
 
@@ -239,6 +243,14 @@ New passwords and client secrets are hashed with Argon2id. Algorithm and paramet
 `app.auth.password-hashing.*` (environment variables `APP_AUTH_PASSWORD_HASHING_*`). Existing bcrypt hashes keep
 working and are upgraded to the configured algorithm on the user's next successful sign-in. See
 [Password storage](docs/07_Security_Considerations_v1.md#password-storage).
+
+### Email verification and social linking
+
+`app.auth.email-verification.*` sets the link lifetime (`token-ttl`, default `PT24H`), the resend interval and the
+page the link opens (`link-base-url`); `app.auth.social.linking-policy` (env: `APP_AUTH_SOCIAL_LINKING_POLICY`,
+default `verified-email`) sets when social identities link to existing accounts. See
+[Email verification](docs/07_Security_Considerations_v1.md#email-verification) and
+[Account linking policy](docs/11_Social_Login_v1.md#account-linking-policy).
 
 ### Health and metrics
 

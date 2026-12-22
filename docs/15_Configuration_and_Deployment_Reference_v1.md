@@ -332,6 +332,27 @@ Notifications (Password Reset):
 - Spring Mail properties are present but commented; configure `spring.mail.*` and set `notification.email.enabled=true`
   to send emails.
 
+Email verification and social account linking (#93; see
+[`07_Security_Considerations_v1.md`](07_Security_Considerations_v1.md#email-verification) and
+[`11_Social_Login_v1.md`](11_Social_Login_v1.md#account-linking-policy)):
+
+- `app.auth.email-verification.token-ttl` (env: `APP_AUTH_EMAIL_VERIFICATION_TOKEN_TTL`, default: `PT24H`): how long
+  a verification link stays valid.
+- `app.auth.email-verification.resend-interval` (env: `APP_AUTH_EMAIL_VERIFICATION_RESEND_INTERVAL`, default:
+  `PT1M`): shortest time between two links of one account (`429` otherwise).
+- `app.auth.email-verification.link-base-url` (env: `APP_AUTH_EMAIL_VERIFICATION_LINK_BASE_URL`, default:
+  `${notification.frontend-url}/verify-email`): the page the link opens; the token is appended as a path segment.
+  The page posts it to `POST /public/email-verification`.
+- `notification.email.verification.subject` (env: `NOTIFICATION_EMAIL_VERIFICATION_SUBJECT`, default: `eXplosion
+  email verification`, `Albedo Auth Email Verification` with the `albedo` profile) and
+  `notification.email.verification.body-template` (`%s`: the recipient's first name or username, then the link):
+  the message sent by the active email provider.
+- `app.auth.social.linking-policy` (env: `APP_AUTH_SOCIAL_LINKING_POLICY`, default: `verified-email`): `never`,
+  `verified-email` or `verified-provider-email`. `verified-provider-email` is the closest to the behaviour before
+  #93. The `albedo` profile does not enable social login and does not set it.
+- `app.auth.social-login.providers.<id>.trust-email-verified` (default: `true` for `google`, `false` otherwise):
+  whether the provider's `email_verified` claim counts.
+
 Password policy:
 
 - Registration and password reset require at least 12 characters, including an uppercase letter, a lowercase letter,
@@ -339,7 +360,7 @@ Password policy:
 
 Public endpoint rate limiting:
 
-- Registration and password-reset initiation are limited per client IP to 5 requests per minute by default. Exceeded
+- Registration, password-reset initiation and email verification (`POST /public/email-verification`) are limited per client IP to 5 requests per minute by default. Exceeded
   limits return `429 Too Many Requests` with a `Retry-After` header and a generic error message.
 - Configure the limit with `APP_AUTH_RATE_LIMIT_MAX_REQUESTS` and `APP_AUTH_RATE_LIMIT_WINDOW` (an ISO-8601 duration,
   such as `PT1M`). Limits are in-memory and reset when the application restarts; deployments with multiple instances

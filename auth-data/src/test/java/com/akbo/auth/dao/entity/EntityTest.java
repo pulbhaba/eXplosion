@@ -50,6 +50,26 @@ class EntityTest {
     }
 
     @Test
+    void emailAddressChange_clearsVerification() {
+        User user = new User();
+        assertFalse(user.isEmailVerified());
+        user.setEmailAddress("ada@example.com");
+        user.setEmailVerified(true);
+
+        // The same address keeps the verification
+        user.setEmailAddress("ada@example.com");
+        assertTrue(user.isEmailVerified());
+
+        // Any other address, a change of letter case included, is not verified
+        user.setEmailAddress("Ada@example.com");
+        assertFalse(user.isEmailVerified());
+
+        user.setEmailVerified(true);
+        user.setEmailAddress(null);
+        assertFalse(user.isEmailVerified());
+    }
+
+    @Test
     void testUserEntity() {
         User user = new User();
         user.setId(1L);

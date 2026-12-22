@@ -233,9 +233,14 @@ public class BasicAuthWebSecurityConfiguration {
                 http.oauth2Login(
                         oauth2 ->
                                 oauth2.userInfoEndpoint(
+                                                // OAuth 2.0 and OpenID Connect providers alike
+                                                // reach local accounts
                                                 userInfo ->
                                                         userInfo.userService(
-                                                                federatedIdentityOAuth2UserService))
+                                                                        federatedIdentityOAuth2UserService)
+                                                                .oidcUserService(
+                                                                        federatedIdentityOAuth2UserService
+                                                                                ::loadOidcUser))
                                         .successHandler(
                                                 new MfaSocialLoginSuccessHandler(
                                                         mfaCodeVerifier,

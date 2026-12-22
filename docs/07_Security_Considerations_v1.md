@@ -189,3 +189,65 @@ Accounts can turn on two-step sign-in with an authenticator app. It is optional 
   reset; only refresh tokens and sessions are revoked.
 - `local-user mfa-reset` cannot end hosted-login sessions of the running service; they end on their
   own or when the service restarts.
+
+## Email verification
+
+An account's email address counts as verified (`users.email_verified`) only after its owner opened a link sent to
+that address, or when a social sign-up created the account from an address the provider asserts is verified
+(see [Account linking policy](11_Social_Login_v1.md#account-linking-policy)). Accounts that existed before the V8
+migration start unverified.
+
+Flow:
+
+1. The signed-in user calls `POST /user/me/email-verification` (bearer token). The service stores a new link and
+   hands it to the notification provider, which sends it to the account's current address. `202` when sent; `409`
+   when the account has no address or it is already verified; `429` when the account asked less than
+   `app.auth.email-verification.resend-interval` ago.
+2. The link is `<app.auth.email-verification.link-base-url>/<token>`. That page (in the client application) reads
+   the token and posts it to `POST /public/email-verification` with `{"token": "<token>"}`. Opening the link alone
+   changes nothing, so mail scanners that follow links do not use it up.
+3. The service marks the address verified and answers `200 {"message": "Email address verified."}`.
+
+The link:
+
+- carries 32 random bytes (Base64url). Only their SHA-256 hash is stored (`email_verification_tokens`), so a copy
+  of the database holds no usable link;
+- expires after `app.auth.email-verification.token-ttl` (default 24 hours);
+- is single-use: one conditional update consumes it in the transaction that sets the flag, so of two concurrent
+  uses only one succeeds;
+- is bound to the address it was sent to. The account row is locked while the link is used, as during an address
+  change, and the link is refused once the account's address differs;
+- replaces the account's earlier unused links, which stop working.
+
+Errors of `POST /public/email-verification` are `400` with a message that tells the cases apart: an unknown link
+(`This email verification link is invalid.`), a used one (`... has already been used.`), an expired one
+(`... has expired. Ask for a new one.`) and one sent to an address the account no longer has (`... was sent to an
+address the account no longer uses.`). The endpoint is rate limited per client address like the other public
+endpoints.
+
+Every change of the address, by self-service (`PATCH /user/me`), administration or the command line, clears the
+flag; sending the same address again keeps it. The `User` entity's `setEmailAddress` does this, so no path can
+skip it. The OpenID Connect `email_verified` claim (userinfo) is the stored flag.
+
+The message goes through the notification provider of password resets (`notification.active-provider`): logged
+with `logging`, sent by the active email provider with `email`. With `sms` nothing is sent, since only a message to
+the address proves control of it.
+
+## When account changes take effect
+
+Access tokens are signed JWTs that resource servers check on their own, so most account changes reach an access
+token that is already issued only when it expires (`app.auth.access-token-ttl`, default one hour). The table lists
+what each change does at once:
+
+| Change | At once | Only with the next token |
+| --- | --- | --- |
+| Disable (`PUT /admin/users/{username}/enabled`, `local-user disable`) | Password grant and hosted login are refused. The refresh grant and a new authorization code are refused at the token endpoint (`invalid_grant`). Userinfo answers `401 invalid_token`. | Issued access tokens stay valid until they expire, on resource servers and on this service's `/user/**` and `/admin/**` (which do not re-read the account). Refresh tokens and hosted-login sessions are not deleted, but cannot produce new tokens. |
+| Password change (`PUT /user/me/password`) or reset (`POST /public/change-password/`) | Every stored authorization of the account (refresh tokens, authorization codes) is deleted and its hosted-login sessions end (`CredentialRevocation`). Userinfo with an earlier access token answers `401`, since its authorization is gone. | Issued access tokens stay valid until they expire, on resource servers and on `/user/**` and `/admin/**`. |
+| Role change (grant, revoke, approved role request) | Nothing is revoked. | The `roles` claim is read when a token is issued, so the next token (for example from the refresh grant) has the new roles. Until then issued access tokens keep the old roles, here too: `/admin/**` checks the token's roles, so a revoked `ROLE_ADMIN` keeps admin access until its token expires. |
+| Email change (`PATCH /user/me`) | `email_verified` is cleared and userinfo returns the new address with `email_verified: false`. Verification links sent to the old address stop working. | Nothing else: access and ID tokens carry no email claims. |
+| MFA reset (`DELETE /admin/users/{username}/mfa`) and MFA enable | Like a password change: stored authorizations are deleted and hosted-login sessions end. | Issued access tokens stay valid until they expire. |
+| MFA reset from the command line (`local-user mfa-reset`) | Stored authorizations are deleted. | Hosted-login sessions are not ended by the command; issued access tokens stay valid until they expire. |
+| Logout (`POST /user/logout`) | The access token's `jti` is recorded as revoked and the refresh token sent with it is revoked. This service refuses that access token at once. | Resource servers that only check the signature keep accepting the access token until it expires. |
+
+To cut off an account at once everywhere, disable it and keep access tokens short-lived; resource servers that
+need immediate effect must ask this service (for example userinfo) instead of trusting the token alone.

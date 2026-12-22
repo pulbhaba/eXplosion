@@ -26,6 +26,13 @@ public class UserDto extends AbstractDto {
     private String lastName;
     private String emailAddress;
 
+    /**
+     * Whether the owner proved control of {@link #emailAddress}. Set by the service only; a value
+     * sent with a registration is ignored.
+     */
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private Boolean emailVerified;
+
     /** Optional pen name shown to other users; see {@code AccountFieldPolicy#displayName}. */
     private String displayName;
 

@@ -1,6 +1,7 @@
 package com.akbo.auth.api.service.notification.impl;
 
 import static java.util.Objects.isNull;
+import com.akbo.auth.api.service.notification.EmailSender;
 import com.akbo.auth.api.service.notification.PasswordResetNotificationService;
 import com.akbo.auth.dao.entity.User;
 import lombok.RequiredArgsConstructor;
@@ -17,7 +18,8 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 @Conditional(EmailPasswordResetNotificationService.EmailSmtpCondition.class)
-public class EmailPasswordResetNotificationService implements PasswordResetNotificationService {
+public class EmailPasswordResetNotificationService
+        implements PasswordResetNotificationService, EmailSender {
 
     static class EmailSmtpCondition extends AllNestedConditions {
         EmailSmtpCondition() {
@@ -69,14 +71,19 @@ public class EmailPasswordResetNotificationService implements PasswordResetNotif
                         : user.getUsername();
         final String body = String.format(bodyTemplate, recipientName, resetLink);
 
-        final SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(fromAddress);
-        message.setTo(user.getEmailAddress());
-        message.setSubject(subject);
-        message.setText(body);
-        mailSender.send(message);
+        send(user.getEmailAddress(), subject, body);
 
         log.info("Password reset email queued for {} via SMTP", user.getEmailAddress());
+    }
+
+    @Override
+    public void send(final String to, final String mailSubject, final String body) {
+        final SimpleMailMessage message = new SimpleMailMessage();
+        message.setFrom(fromAddress);
+        message.setTo(to);
+        message.setSubject(mailSubject);
+        message.setText(body);
+        mailSender.send(message);
     }
 
     @Override

@@ -77,7 +77,11 @@ import java.util.concurrent.atomic.AtomicReference;
             "spring.security.oauth2.client.registration.test-idp.scope=profile",
             "spring.security.oauth2.client.provider.test-idp.authorization-uri="
                     + "https://idp.example/authorize",
-            "spring.security.oauth2.client.provider.test-idp.user-name-attribute=sub"
+            "spring.security.oauth2.client.provider.test-idp.user-name-attribute=sub",
+            // The identity provider asserts verified addresses, and the accounts' addresses are
+            // not verified here, so its identities link under verified-provider-email
+            "app.auth.social-login.providers.test-idp.trust-email-verified=true",
+            "app.auth.social.linking-policy=verified-provider-email"
         })
 @DirtiesContext
 class MfaSocialLoginIntegrationTest {
@@ -257,8 +261,8 @@ class MfaSocialLoginIntegrationTest {
 
     /**
      * The identity provider's token endpoint (any code) and user-info endpoint, which reports the
-     * account in {@link #SIGNED_IN} as {@code preferred_username}, the name the federated lookup
-     * matches local accounts by when there is no email.
+     * address of the account in {@link #SIGNED_IN} as verified, so the federated lookup links the
+     * identity to that account.
      */
     private static HttpServer startIdentityProvider() {
         try {
@@ -281,9 +285,9 @@ class MfaSocialLoginIntegrationTest {
                                 exchange,
                                 "{\"sub\":\"idp-"
                                         + username
-                                        + "\",\"preferred_username\":\""
+                                        + "\",\"email\":\""
                                         + username
-                                        + "\"}");
+                                        + "@example.com\",\"email_verified\":true}");
                     });
             server.start();
             return server;

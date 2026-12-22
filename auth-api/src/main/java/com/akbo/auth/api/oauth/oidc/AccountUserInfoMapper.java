@@ -28,7 +28,9 @@ import java.util.function.Function;
  *       the access token's {@code name}), {@code preferred_username}, and {@code given_name} and
  *       {@code family_name} when set.
  *   <li>{@code email}: {@code email} and {@code email_verified} when the account has an address.
- *       Addresses are not verified yet, so {@code email_verified} is always {@code false}.
+ *       {@code email_verified} is the stored flag: {@code true} only once the owner used a
+ *       verification link sent to this address (or a social sign-up created the account from a
+ *       provider-verified address), and {@code false} again after any change of the address.
  * </ul>
  *
  * <p>An account that no longer exists or is disabled gets {@code invalid_token}.
@@ -72,7 +74,9 @@ public final class AccountUserInfoMapper
         }
         if (scopes.contains(OidcScopes.EMAIL) && hasText(account.getEmailAddress())) {
             userInfo.email(account.getEmailAddress())
-                    .claim(StandardClaimNames.EMAIL_VERIFIED, false);
+                    .claim(
+                            StandardClaimNames.EMAIL_VERIFIED,
+                            Boolean.TRUE.equals(account.getEmailVerified()));
         }
         return userInfo.build();
     }

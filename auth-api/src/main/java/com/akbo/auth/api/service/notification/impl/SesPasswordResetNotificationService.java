@@ -1,6 +1,7 @@
 package com.akbo.auth.api.service.notification.impl;
 
 import static java.util.Objects.isNull;
+import com.akbo.auth.api.service.notification.EmailSender;
 import com.akbo.auth.api.service.notification.PasswordResetNotificationService;
 import com.akbo.auth.dao.entity.User;
 import lombok.RequiredArgsConstructor;
@@ -20,7 +21,8 @@ import software.amazon.awssdk.services.ses.model.*;
 @Service
 @RequiredArgsConstructor
 @Conditional(SesPasswordResetNotificationService.SesCondition.class)
-public class SesPasswordResetNotificationService implements PasswordResetNotificationService {
+public class SesPasswordResetNotificationService
+        implements PasswordResetNotificationService, EmailSender {
 
     static class SesCondition extends AllNestedConditions {
         SesCondition() {
@@ -72,6 +74,16 @@ public class SesPasswordResetNotificationService implements PasswordResetNotific
                         : user.getUsername();
         final String body = String.format(bodyTemplate, recipientName, resetLink);
 
+        try {
+            send(user.getEmailAddress(), subject, body);
+            log.info("Password reset email sent via AWS SES to {}", user.getEmailAddress());
+        } catch (SesException e) {
+            log.error("Failed to send email via AWS SES", e);
+        }
+    }
+
+    @Override
+    public void send(final String to, final String mailSubject, final String body) {
         try (SesClient client =
                 SesClient.builder()
                         .region(Region.of(awsRegion))
@@ -79,16 +91,12 @@ public class SesPasswordResetNotificationService implements PasswordResetNotific
                                 StaticCredentialsProvider.create(
                                         AwsBasicCredentials.create(accessKey, secretKey)))
                         .build()) {
-
-            SendEmailRequest request =
+            final SendEmailRequest request =
                     SendEmailRequest.builder()
-                            .destination(
-                                    Destination.builder()
-                                            .toAddresses(user.getEmailAddress())
-                                            .build())
+                            .destination(Destination.builder().toAddresses(to).build())
                             .message(
                                     Message.builder()
-                                            .subject(Content.builder().data(subject).build())
+                                            .subject(Content.builder().data(mailSubject).build())
                                             .body(
                                                     Body.builder()
                                                             .text(
@@ -99,11 +107,7 @@ public class SesPasswordResetNotificationService implements PasswordResetNotific
                                             .build())
                             .source(fromAddress)
                             .build();
-
             client.sendEmail(request);
-            log.info("Password reset email sent via AWS SES to {}", user.getEmailAddress());
-        } catch (SesException e) {
-            log.error("Failed to send email via AWS SES", e);
         }
     }
 
