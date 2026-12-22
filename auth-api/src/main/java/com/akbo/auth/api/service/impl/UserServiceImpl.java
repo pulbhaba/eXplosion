@@ -183,6 +183,7 @@ public class UserServiceImpl implements UserService {
         final UserDto userDto = new UserDto();
         userDto.setId(user.getId());
         userDto.setUsername(user.getUsername());
+        userDto.setSubject(user.getSubject());
         userDto.setFirstName(user.getFirstName());
         userDto.setLastName(user.getLastName());
         userDto.setEmailAddress(user.getEmailAddress());

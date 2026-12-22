@@ -149,6 +149,7 @@ public class AccountServiceImpl implements AccountService {
         final AccountDto dto = new AccountDto();
         dto.setId(user.getId());
         dto.setUsername(user.getUsername());
+        dto.setSubject(user.getSubject());
         dto.setFirstName(user.getFirstName());
         dto.setLastName(user.getLastName());
         dto.setEmailAddress(user.getEmailAddress());

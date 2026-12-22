@@ -365,6 +365,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         final AdminUserDto dto = new AdminUserDto();
         dto.setId(user.getId());
         dto.setUsername(user.getUsername());
+        dto.setSubject(user.getSubject());
         dto.setFirstName(user.getFirstName());
         dto.setLastName(user.getLastName());
         dto.setEmailAddress(user.getEmailAddress());

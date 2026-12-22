@@ -144,9 +144,10 @@ registers no client. Each entry has:
 | `secret` | Required for a confidential client, not allowed for a public one. Pass it from the environment; it is stored hashed. |
 | `grant-types` | Required, comma separated: `authorization_code`, `refresh_token`, `client_credentials`, `password`. Public clients may use only `authorization_code` and `refresh_token`. |
 | `redirect-uris` | Comma separated; required with `authorization_code`. A loopback IP literal (`http://127.0.0.1/...`, `http://[::1]/...`) matches any port (RFC 8252 section 7.3). |
-| `post-logout-redirect-uris` | Comma separated. |
+| `post-logout-redirect-uris` | Comma separated. Used by OpenID Connect end-session (`/connect/logout`). |
 | `scopes` | Comma separated. |
 | `audiences` | Comma separated `aud` values of the client's access tokens. Empty: the client id alone. |
+| `subject-type` | `opaque` (default): tokens' `sub` is the account's immutable opaque subject. `username`: the username, as before (the `albedo` profile's choice). See [Subject](05_JWT_Token_Generation_v1.md#subject). |
 | `require-pkce` | Default `true` for public clients (which cannot turn it off) and `false` for confidential ones. |
 | `require-consent` | Default `false`. |
 | `access-token-ttl`, `refresh-token-ttl` | Durations; default to the global `app.auth.access-token-ttl` and `app.auth.refresh-token-ttl`. |
@@ -262,7 +263,7 @@ descriptions of `ROLE_ADMIN` and `ROLE_USER`; without it those two Albedo roles 
 hold a role that is no longer defined keep it in the database and in their tokens, but the role can no longer be
 granted or requested.
 
-The role columns changed from MySQL `enum` to `varchar(64)` in migration `V5__roles_as_strings.sql`; no data changes.
+The role columns changed from MySQL `enum` to `varchar(64)` in migration `V7__roles_as_strings.sql`; no data changes.
 
 **Migration note for `auth-client` consumers (#94).** `com.akbo.auth.dto.Role` is now a final class of `String`
 constants (`ROLE_ADMIN`, `ROLE_USER`, and the deprecated `ROLE_EDITOR` and `ROLE_POWER_USER`) instead of an enum.
@@ -357,7 +358,10 @@ Account lockout:
 
 Actuator:
 
-- `management.endpoints.web.exposure.include=mappings` (exposes mappings endpoint)
+- Only `health`, `metrics` and `prometheus` are exposed (`management.endpoints.web.exposure.include`). The health
+  endpoints (`/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness`) are anonymous and
+  return the status only; `metrics` and `prometheus` need `ROLE_ADMIN`. See
+  [`14_Operations_v1.md`](14_Operations_v1.md).
 
 ### Database migrations
 

@@ -11,6 +11,13 @@ import java.util.Set;
 public class UserDto extends AbstractDto {
     private String username;
 
+    /**
+     * The account's immutable opaque subject, the {@code sub} of tokens for clients with the {@code
+     * opaque} subject type. Assigned by the service when the account is created; a value sent with
+     * a registration is ignored.
+     */
+    private String subject;
+
     /** Accepted on input only; never written to a response. */
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String password;

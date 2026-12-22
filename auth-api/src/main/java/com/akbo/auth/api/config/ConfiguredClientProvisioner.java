@@ -3,6 +3,7 @@ package com.akbo.auth.api.config;
 import com.akbo.auth.api.config.AuthClientsProperties.Client;
 import com.akbo.auth.api.config.AuthClientsProperties.ClientType;
 import com.akbo.auth.api.oauth.ClientAudiences;
+import com.akbo.auth.api.oauth.ClientSubjects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -26,6 +27,9 @@ import java.util.Set;
  * exists is updated in place: it keeps its registration id and issue time, and keeps its stored
  * secret hash while the configured secret still matches it. Registrations that are not configured
  * are left untouched. Invalid configuration fails startup.
+ *
+ * <p>Every configured client stores its subject type ({@code opaque} unless configured otherwise),
+ * so a configured client never falls back to the username subject of a registration without one.
  *
  * <p>Confidential clients authenticate with {@code client_secret_basic} or {@code
  * client_secret_post} and reuse refresh tokens. Public clients authenticate with {@code none} and
@@ -105,13 +109,13 @@ public final class ConfiguredClientProvisioner {
                         .build());
 
         final boolean requirePkce = Objects.requireNonNullElse(client.getRequirePkce(), isPublic);
-        builder.clientSettings(
-                ClientAudiences.apply(
-                                ClientSettings.builder()
-                                        .requireAuthorizationConsent(client.isRequireConsent())
-                                        .requireProofKey(requirePkce),
-                                trimmed(client.getAudiences()))
-                        .build());
+        final ClientSettings.Builder settings =
+                ClientSettings.builder()
+                        .requireAuthorizationConsent(client.isRequireConsent())
+                        .requireProofKey(requirePkce);
+        ClientAudiences.apply(settings, trimmed(client.getAudiences()));
+        ClientSubjects.apply(settings, client.getSubjectType());
+        builder.clientSettings(settings.build());
         return builder.build();
     }
 
@@ -142,6 +146,9 @@ public final class ConfiguredClientProvisioner {
             }
             if (client.getType() == null) {
                 throw invalid(name, "type is required (confidential or public)");
+            }
+            if (client.getSubjectType() == null) {
+                throw invalid(name, "subject-type is required (opaque or username)");
             }
             final List<String> grantTypes = trimmed(client.getGrantTypes());
             if (grantTypes.isEmpty()) {

@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.akbo.auth.api.config.AuthClientsProperties.Client;
 import com.akbo.auth.api.config.AuthClientsProperties.ClientType;
 import com.akbo.auth.api.oauth.ClientAudiences;
+import com.akbo.auth.api.oauth.ClientSubjects;
+import com.akbo.auth.api.oauth.ClientSubjects.SubjectType;
 import com.akbo.auth.api.security.PasswordHashing;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Binder;
@@ -45,6 +47,7 @@ class ConfiguredClientProvisionerTest {
         source.put("app.auth.clients[0].post-logout-redirect-uris", "https://a.example/bye");
         source.put("app.auth.clients[0].scopes", "read,write");
         source.put("app.auth.clients[0].audiences", "api-one,api-two");
+        source.put("app.auth.clients[0].subject-type", "username");
         source.put("app.auth.clients[0].require-pkce", "true");
         source.put("app.auth.clients[0].require-consent", "true");
         source.put("app.auth.clients[0].access-token-ttl", "PT5M");
@@ -67,6 +70,7 @@ class ConfiguredClientProvisionerTest {
         assertThat(web.getPostLogoutRedirectUris()).containsExactly("https://a.example/bye");
         assertThat(web.getScopes()).containsExactly("read", "write");
         assertThat(web.getAudiences()).containsExactly("api-one", "api-two");
+        assertThat(web.getSubjectType()).isEqualTo(SubjectType.USERNAME);
         assertThat(web.getRequirePkce()).isTrue();
         assertThat(web.isRequireConsent()).isTrue();
         assertThat(web.getAccessTokenTtl()).isEqualTo(Duration.ofMinutes(5));
@@ -75,6 +79,7 @@ class ConfiguredClientProvisionerTest {
         assertThat(app.getType()).isEqualTo(ClientType.PUBLIC);
         assertThat(app.getRequirePkce()).isNull();
         assertThat(app.getAccessTokenTtl()).isNull();
+        assertThat(app.getSubjectType()).isEqualTo(SubjectType.OPAQUE);
     }
 
     @Test
@@ -151,6 +156,40 @@ class ConfiguredClientProvisionerTest {
         assertThat(repository.findByClientId("app").getClientSettings().getSettings())
                 .doesNotContainKey(ClientAudiences.SETTING);
         assertThat(ClientAudiences.of(repository.findByClientId("app"))).containsExactly("app");
+    }
+
+    @Test
+    void provision_storesTheSubjectType_opaqueByDefault() {
+        Client web = confidential("web");
+        web.setSubjectType(SubjectType.USERNAME);
+        FakeRepository repository = new FakeRepository();
+
+        new ConfiguredClientProvisioner(properties(web, publicClient("app")), passwordEncoder)
+                .provision(repository);
+
+        RegisteredClient savedWeb = repository.findByClientId("web");
+        RegisteredClient savedApp = repository.findByClientId("app");
+        assertThat(savedWeb.getClientSettings().<String>getSetting(ClientSubjects.SETTING))
+                .isEqualTo("username");
+        assertThat(ClientSubjects.of(savedWeb)).isEqualTo(SubjectType.USERNAME);
+        assertThat(savedApp.getClientSettings().<String>getSetting(ClientSubjects.SETTING))
+                .isEqualTo("opaque");
+        assertThat(ClientSubjects.of(savedApp)).isEqualTo(SubjectType.OPAQUE);
+        assertThat(ClientSubjects.subject(savedWeb, "ada", () -> "opaque-id")).isEqualTo("ada");
+        assertThat(ClientSubjects.subject(savedApp, "ada", () -> "opaque-id"))
+                .isEqualTo("opaque-id");
+    }
+
+    @Test
+    void registrationWithoutSubjectType_keepsTheUsernameSubject() {
+        RegisteredClient legacy =
+                RegisteredClient.withId("legacy")
+                        .clientId("legacy")
+                        .authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
+                        .build();
+
+        assertThat(ClientSubjects.of(legacy)).isEqualTo(SubjectType.USERNAME);
+        assertThat(ClientSubjects.subject(legacy, "ada", () -> "opaque-id")).isEqualTo("ada");
     }
 
     @Test
@@ -298,6 +337,10 @@ class ConfiguredClientProvisionerTest {
 
         Client noId = confidential(" ");
         assertInvalid(noId, "client-id is required");
+
+        Client noSubjectType = confidential("web");
+        noSubjectType.setSubjectType(null);
+        assertInvalid(noSubjectType, "subject-type is required");
 
         Client zeroTtl = confidential("web");
         zeroTtl.setAccessTokenTtl(Duration.ZERO);

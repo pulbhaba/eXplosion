@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import com.akbo.auth.api.service.UserService;
+import com.akbo.auth.dao.repository.UserRepository;
 import com.akbo.auth.dto.Role;
 import com.akbo.auth.dto.UserDto;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -78,6 +79,7 @@ class OidcIntegrationTest {
     @Autowired UserService userService;
     @Autowired ObjectMapper objectMapper;
     @Autowired JwtDecoder jwtDecoder;
+    @Autowired UserRepository userRepository;
 
     @BeforeEach
     void createUser() {
@@ -129,7 +131,9 @@ class OidcIntegrationTest {
 
         Jwt idToken = jwtDecoder.decode((String) tokens.get("id_token"));
         assertThat(idToken.getIssuer().toString()).isEqualTo(ISSUER);
-        assertThat(idToken.getSubject()).isEqualTo(USERNAME);
+        // The client has the default opaque subject type
+        assertThat(idToken.getSubject()).isEqualTo(subject());
+        assertThat(idToken.getClaimAsString("preferred_username")).isEqualTo(USERNAME);
         assertThat(idToken.getAudience()).containsExactly(CLIENT_ID);
         assertThat(idToken.getClaimAsString("azp")).isEqualTo(CLIENT_ID);
         assertThat(idToken.getClaimAsString("nonce")).isEqualTo("n-0S6_WzA2Mj");
@@ -141,6 +145,8 @@ class OidcIntegrationTest {
         // The access token keeps the client's configured audiences
         Jwt accessToken = jwtDecoder.decode((String) tokens.get("access_token"));
         assertThat(accessToken.getAudience()).containsExactly("app-api");
+        assertThat(accessToken.getSubject()).isEqualTo(subject());
+        assertThat(accessToken.getClaimAsString("preferred_username")).isEqualTo(USERNAME);
     }
 
     @Test
@@ -163,7 +169,7 @@ class OidcIntegrationTest {
         Map<String, Object> userInfo = userInfo(accessToken, 200);
 
         assertThat(userInfo)
-                .containsEntry("sub", USERNAME)
+                .containsEntry("sub", subject())
                 .containsEntry("name", "Countess Ada")
                 .containsEntry("preferred_username", USERNAME)
                 .containsEntry("given_name", "Ada")
@@ -244,7 +250,7 @@ class OidcIntegrationTest {
         assertThat(result.getResponse().getRedirectedUrl())
                 .doesNotContain("code=")
                 .endsWith("/login");
-        assertThat(userInfo(accessToken, 200)).containsEntry("sub", USERNAME);
+        assertThat(userInfo(accessToken, 200)).containsEntry("sub", subject());
     }
 
     @Test
@@ -326,6 +332,10 @@ class OidcIntegrationTest {
     }
 
     // --- helpers -------------------------------------------------------------------------
+
+    private String subject() {
+        return userRepository.findByUsername(USERNAME).orElseThrow().getSubject();
+    }
 
     private MockHttpSession login(String address) throws Exception {
         MvcResult result =

@@ -109,6 +109,30 @@ so Hibernate does not generate the foreign keys; the migration test adds them to
 generates before comparing it with the migrated one. On H2 (the regular tests) the tables come from
 the entities, without foreign keys.
 
+## V5: account subject
+
+`V5__add_account_subject.sql` gives every account an immutable opaque subject (#87), the `sub` of
+tokens for clients with the `opaque` subject type (see
+[Subject](05_JWT_Token_Generation_v1.md#subject)):
+
+1. adds `users.subject` (`varchar(36)`), nullable at first;
+2. fills it for every existing account with a random version 4 UUID in lower-case text form, built
+   from `RANDOM_BYTES` per row (MySQL's `UUID()` returns version 1 values, which expose the server's
+   MAC address and the time);
+3. makes the column `NOT NULL` and adds the unique key `uk_users_subject`;
+4. adds the nullable `subject` and `subject_mod` columns to `users_aud`; existing audit rows stay
+   without a subject.
+
+New accounts get their subject from the application when they are first stored, and it is never
+updated. The `ALTER TABLE ... MODIFY` and the unique key rebuild `users`, so they briefly lock it; the
+table is small. Other data is unchanged. The migration test checks on a fresh and on both kinds of
+upgraded database that every existing account got a distinct version 4 UUID and that the column is
+required and unique. On H2 (the regular tests) the column comes from the entity.
+
+`UPDATE ... RANDOM_BYTES()` is not deterministic, so a source using statement-based binary logging
+(`binlog_format=STATEMENT`) logs a warning and replicas would get different subjects; MySQL 8's
+default row-based logging is not affected.
+
 ## Existing databases and the baseline
 
 Databases created before Flyway (the local Docker Compose stack and production) already contain every
@@ -202,3 +226,12 @@ The regular test suite runs on H2 and keeps building its schema from the entitie
 Testcontainers. It is skipped on machines without a Docker daemon, except when `CI=true` (set by
 GitHub Actions), where a missing daemon fails it. The build log lists every test as passed, skipped or
 failed, so CI shows that it ran.
+
+## V7: roles as strings
+
+`V7__roles_as_strings.sql` changes the role columns from the MySQL `enum('ROLE_ADMIN','ROLE_EDITOR',
+'ROLE_POWER_USER','ROLE_USER')` to `varchar(64)` (#94): `roles.role`, `user_roles.role`,
+`role_update_requests.requested_role` and the `roles_aud`, `user_roles_aud` and `role_update_requests_aud`
+columns. Role names are validated against the configured roles (`app.auth.roles`), so the database no longer
+fixes the set. Stored values are unchanged. The foreign key from `user_roles` to `roles` is dropped while the
+referenced column changes type and recreated under its name. V6 is reserved for another change.

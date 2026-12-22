@@ -1,5 +1,6 @@
 package com.akbo.auth.api.oauth.oidc;
 
+import com.akbo.auth.api.oauth.ClientSubjects;
 import com.akbo.auth.api.service.UserService;
 import com.akbo.auth.dto.UserDto;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -9,6 +10,8 @@ import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.oidc.OidcScopes;
 import org.springframework.security.oauth2.core.oidc.OidcUserInfo;
 import org.springframework.security.oauth2.core.oidc.StandardClaimNames;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.oidc.authentication.OidcUserInfoAuthenticationContext;
 
 import java.util.Set;
@@ -19,7 +22,8 @@ import java.util.function.Function;
  * with the access token.
  *
  * <ul>
- *   <li>Always: {@code sub}, the username (the same value as the tokens' {@code sub}).
+ *   <li>Always: {@code sub}, the subject of the client's subject type (the account's opaque subject
+ *       or its username), the same value as the client's ID and access tokens carry.
  *   <li>{@code profile}: {@code name} (the display name, or the username when none is set, as in
  *       the access token's {@code name}), {@code preferred_username}, and {@code given_name} and
  *       {@code family_name} when set.
@@ -33,18 +37,30 @@ public final class AccountUserInfoMapper
         implements Function<OidcUserInfoAuthenticationContext, OidcUserInfo> {
 
     private final UserService userService;
+    private final RegisteredClientRepository registeredClientRepository;
 
-    public AccountUserInfoMapper(final UserService userService) {
+    public AccountUserInfoMapper(
+            final UserService userService,
+            final RegisteredClientRepository registeredClientRepository) {
         this.userService = userService;
+        this.registeredClientRepository = registeredClientRepository;
     }
 
     @Override
     public OidcUserInfo apply(final OidcUserInfoAuthenticationContext context) {
+        // The authorization keeps the username as its principal name, whatever the subject type
         final String username = context.getAuthorization().getPrincipalName();
         final UserDto account = currentAccount(username);
         final Set<String> scopes = context.getAccessToken().getScopes();
+        final RegisteredClient client =
+                registeredClientRepository.findById(
+                        context.getAuthorization().getRegisteredClientId());
+        if (client == null) {
+            throw invalidToken();
+        }
+        final String subject = ClientSubjects.subject(client, username, account::getSubject);
 
-        final OidcUserInfo.Builder userInfo = OidcUserInfo.builder().subject(username);
+        final OidcUserInfo.Builder userInfo = OidcUserInfo.builder().subject(subject);
         if (scopes.contains(OidcScopes.PROFILE)) {
             userInfo.name(displayNameOr(account, username)).preferredUsername(username);
             if (hasText(account.getFirstName())) {
