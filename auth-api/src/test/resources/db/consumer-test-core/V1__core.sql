@@ -1,0 +1,1 @@
+CREATE TABLE core_table (id INT PRIMARY KEY);

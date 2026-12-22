@@ -25,10 +25,14 @@ What the code does today:
 - Authorization code flow with PKCE (`S256`) for public clients such as single-page apps, mobile apps and CLIs,
   including loopback redirect URIs on any port for native apps (RFC 8252).
 - Client credentials grant for service-to-service calls, refresh tokens (rotated on every use for public clients),
-  token revocation, and a legacy resource-owner password grant for clients that are explicitly allowed it.
+  token revocation, and a resource-owner password grant kept for compatibility only: a client can use it only when
+  `password` is in its grant types, and it is not part of any new setup.
 - OAuth clients configured as a list in properties or environment variables, each with its own type
   (confidential or public), grant types, redirect URIs, scopes, audiences (`aud`) and token lifetimes. Clients are
   created or updated on startup.
+- Per-client `subject-type` ([#87](https://github.com/pulbhaba/eXplosion/issues/87)): `sub` is an immutable opaque
+  id by default, or the username (the `albedo` profile's choice); the `preferred_username` claim always carries the
+  username. See [Subject](docs/05_JWT_Token_Generation_v1.md#subject).
 - Hosted, CSRF-protected login page, with support for the `prompt=login`, `prompt=none` and `max_age=0` request
   parameters to force or skip a login.
 
@@ -66,7 +70,19 @@ What the code does today:
   ([#92](https://github.com/pulbhaba/eXplosion/issues/92)).
 - Role-based access control with an admin user management API: list and search users, grant and revoke roles,
   enable or disable accounts, reset a user's MFA.
-- Role requests: a user requests a higher role (today `ROLE_EDITOR`) and an administrator approves or rejects it.
+- Configurable roles ([#94](https://github.com/pulbhaba/eXplosion/issues/94)): `app.auth.roles` defines them. Without
+  a profile only `ROLE_ADMIN` and `ROLE_USER` exist; the `albedo` profile adds `ROLE_EDITOR` and others.
+- Role requests: a user requests a role that is marked requestable (`ROLE_EDITOR` under the `albedo` profile) and an
+  administrator approves or rejects it.
+- Login sessions in the database ([#91](https://github.com/pulbhaba/eXplosion/issues/91)), so they survive restarts
+  and are shared by replicas: the `SESSION` cookie, set with `APP_AUTH_SESSION_*`. See
+  [Login sessions](docs/14_Operations_v1.md#login-sessions).
+- Production startup check ([#89](https://github.com/pulbhaba/eXplosion/issues/89)): with the `prod` profile the
+  service refuses to start while a development fallback is in place. See
+  [Production-required settings](docs/15_Configuration_and_Deployment_Reference_v1.md#production-required-settings).
+- Consumer migrations and a consumer guide ([#95](https://github.com/pulbhaba/eXplosion/issues/95)): other projects
+  pin a release, add a profile overlay and their own `V1000+` Flyway migrations. See the
+  [consumer guide](docs/18_Consumer_Guide_v1.md).
 - `local-user` command in the same JAR to bootstrap the first admin and manage accounts without starting the web
   server.
 - Versioned database migrations with Flyway, and audit history of account changes with Hibernate Envers.
@@ -76,15 +92,8 @@ What the code does today:
 
 Planned work, tracked as GitHub issues:
 
-- [#87](https://github.com/pulbhaba/eXplosion/issues/87) Issue an immutable opaque subject instead of the username
-- [#89](https://github.com/pulbhaba/eXplosion/issues/89) Refuse to start in production with development fallbacks
-- [#91](https://github.com/pulbhaba/eXplosion/issues/91) Store login sessions in the database so they survive
-  replica changes
 - [#93](https://github.com/pulbhaba/eXplosion/issues/93) Verify email ownership and add a social account linking
   policy
-- [#94](https://github.com/pulbhaba/eXplosion/issues/94) Make roles configurable beyond the core admin and user roles
-- [#95](https://github.com/pulbhaba/eXplosion/issues/95) Support consumer migrations and document how other projects
-  consume the service
 
 See all [open issues](https://github.com/pulbhaba/eXplosion/issues).
 
@@ -247,7 +256,7 @@ only. `/actuator/metrics` and `/actuator/prometheus` need `ROLE_ADMIN`. Nothing 
 - `albedo`: an example of a consumer profile. [Albedo](https://github.com/pulbhaba/albedo-infrastructure), a novel
   reading platform, runs eXplosion with `SPRING_PROFILES_ACTIVE=prod,albedo`; the profile registers Albedo's web,
   mobile and CLI clients and sets its MFA issuer name, email subject and banner. A project of your own can follow the
-  same pattern with its own profile. See
+  same pattern with its own profile; see the [consumer guide](docs/18_Consumer_Guide_v1.md). See
   [Albedo profile](docs/15_Configuration_and_Deployment_Reference_v1.md#albedo-profile).
 
 ### Secrets and production
@@ -263,6 +272,8 @@ Keep these out of version control and pass them from the environment or a secret
 | `APP_AUTH_CLIENTS_<i>_SECRET` | Confidential client secrets. |
 | `APP_AUTH_ISSUER` | Public URL of the server, used as the token issuer. |
 
+Under the `prod` profile the service refuses to start while any of these is still a development fallback; see
+[Production-required settings](docs/15_Configuration_and_Deployment_Reference_v1.md#production-required-settings).
 Behind a reverse proxy, set `APP_AUTH_TRUSTED_PROXIES` so client IPs for rate limiting are read from
 `X-Forwarded-For`. Deployment details, account lockout, rate limiting, notification providers and the password
 policy are described in the [configuration and deployment reference](docs/15_Configuration_and_Deployment_Reference_v1.md).
@@ -313,6 +324,8 @@ requests for the IntelliJ HTTP client.
 - [API and administration reference](docs/16_API_and_Administration_Reference_v1.md): security model, endpoints,
   example requests, roles and the `local-user` command
 - [OpenID Connect](docs/17_OpenID_Connect_v1.md): discovery, ID tokens, userinfo and end-session
+- [Consumer guide](docs/18_Consumer_Guide_v1.md): pinning a release, a profile overlay, consumer migrations and
+  upgrades
 
 ## Releases
 
