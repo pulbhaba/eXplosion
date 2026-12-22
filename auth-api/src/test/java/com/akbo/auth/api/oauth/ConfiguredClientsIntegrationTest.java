@@ -114,6 +114,25 @@ class ConfiguredClientsIntegrationTest {
     }
 
     @Test
+    void passwordGrant_isRefusedForAClientWithoutThePasswordGrantType() throws Exception {
+        createUser();
+
+        mockMvc.perform(
+                        post("/oauth2/token")
+                                .with(httpBasic("service-b", "service-b-secret"))
+                                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                                .param("grant_type", "password")
+                                .param("username", USERNAME)
+                                .param("password", PASSWORD)
+                                .param("scope", "read"))
+                .andExpect(status().isBadRequest())
+                .andExpect(
+                        org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath(
+                                        "$.error")
+                                .value("unauthorized_client"));
+    }
+
+    @Test
     void clientWithoutAudiences_getsItsClientIdAsAudience() throws Exception {
         Jwt jwt = token(clientCredentials("service-b", "service-b-secret"));
 
