@@ -94,7 +94,7 @@ client-credentials tokens carry an empty `roles` list (`[]`) and no `name`. Clie
 `app.auth.clients[<i>].*` and provisioned at startup: a missing client is created with its client id as
 registration id, an existing one is updated in place when it differs from the configuration, and registrations
 that are not configured are left alone. Without configuration no client is registered. The `albedo` profile
-(`application-albedo.properties`) configures the Albedo clients from the `app.auth.*` settings below:
+from the [albedo-auth](https://github.com/pulbhaba/albedo-auth) overlay (outside the jar) configures the Albedo clients from the `app.auth.*` settings below:
 
 | Client | Type | Grants | Refresh tokens |
 |--------|------|--------|----------------|
@@ -381,9 +381,9 @@ The authenticated API surface is intentionally small and composed of:
     ./gradlew build
     ```
 
-3. **Run the Service**: Start the service using Gradle, with the `albedo` profile for the Albedo clients.
+3. **Run the Service**: Start the service using Gradle, for Albedo, use the [albedo-auth](https://github.com/pulbhaba/albedo-auth) overlay, which pins an eXplosion release and adds the `albedo` profile.
     ```bash
-    SPRING_PROFILES_ACTIVE=dev,albedo ./gradlew :auth-api:bootRun
+    ./gradlew :auth-api:bootRun
     ```
 
 4. **Access the Endpoints**: Use a tool like Postman or cURL to interact with the API endpoints provided by the

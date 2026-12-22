@@ -12,9 +12,10 @@ import java.util.List;
 /**
  * OAuth clients registered from configuration, bound from {@code app.auth.clients[<i>].*}.
  *
- * <p>The list is empty by default: without configured clients (for example the {@code albedo}
- * profile) no client is registered. {@code access-token-ttl} and {@code refresh-token-ttl} are the
- * global lifetimes that a client without its own lifetimes inherits.
+ * <p>The list is empty by default: without configured clients (for example without the Albedo
+ * overlay from the albedo-auth repository) no client is registered. {@code access-token-ttl} and
+ * {@code refresh-token-ttl} are the global lifetimes that a client without its own lifetimes
+ * inherits.
  */
 @Getter
 @Setter

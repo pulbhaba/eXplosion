@@ -265,7 +265,9 @@ only. `/actuator/metrics` and `/actuator/prometheus` need `ROLE_ADMIN`. Nothing 
 - `prod`: production. Never generates a signing key.
 - `social`: social login provider settings (`application-social.properties`); see
   [Social login](docs/11_Social_Login_v1.md).
-- `albedo`: an example of a consumer profile. [Albedo](https://github.com/pulbhaba/albedo-infrastructure), a novel
+- `albedo`: an example of a consumer profile that is not part of the jar. It comes from the
+  [albedo-auth](https://github.com/pulbhaba/albedo-auth) overlay, which pins an eXplosion release and places `config/application-albedo.properties`,
+  `config/application-dev.properties` and `config/albedo-banner.txt` next to it. [Albedo](https://github.com/pulbhaba/albedo-infrastructure), a novel
   reading platform, runs eXplosion with `SPRING_PROFILES_ACTIVE=prod,albedo`; the profile registers Albedo's web,
   mobile and CLI clients and sets its MFA issuer name, email subject and banner. A project of your own can follow the
   same pattern with its own profile; see the [consumer guide](docs/18_Consumer_Guide_v1.md). See

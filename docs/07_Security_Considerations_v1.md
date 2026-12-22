@@ -115,10 +115,10 @@ with `403`.
 
 ### Albedo profile
 
-The `albedo` profile reads the Albedo web frontend's origins from `APP_AUTH_CORS_ALLOWED_ORIGINS`. With
+The `albedo` profile (from the albedo-auth overlay) reads the Albedo web frontend's origins from `APP_AUTH_CORS_ALLOWED_ORIGINS`. With
 the `dev` profile as well and the variable unset, it allows the local frontend dev server
 (`http://localhost:8081` and `http://127.0.0.1:8081`, from `app.auth.albedo.dev-cors-allowed-origins` in
-`application-dev.yaml`). Outside `dev`, set the variable to the frontend's public origin, for example
+the overlay's `config/application-dev.properties` in [albedo-auth](https://github.com/pulbhaba/albedo-auth)). Outside `dev`, set the variable to the frontend's public origin, for example
 `APP_AUTH_CORS_ALLOWED_ORIGINS=https://albedo.example.com`.
 
 ## Multi-factor authentication (TOTP)

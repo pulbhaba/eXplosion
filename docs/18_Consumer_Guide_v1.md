@@ -26,7 +26,7 @@ Put everything specific to your project in a Spring profile file, `application-<
 next to the environment profile: `SPRING_PROFILES_ACTIVE=prod,<project>`. Without your profile the service registers
 no client and uses neutral branding, so the core carries none of your settings.
 
-The `albedo` profile (`auth-api/src/main/resources/application-albedo.properties`) shows the pieces:
+The Albedo overlay ([albedo-auth](https://github.com/pulbhaba/albedo-auth), `config/application-albedo.properties`, kept outside the eXplosion jar) shows the pieces:
 
 - the clients, `app.auth.clients[<i>].*`;
 - the roles, `app.auth.roles[<i>].*`;
