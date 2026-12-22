@@ -381,7 +381,7 @@ The authenticated API surface is intentionally small and composed of:
     ./gradlew build
     ```
 
-3. **Run the Service**: Start the service using Gradle, for Albedo, use the [albedo-auth](https://github.com/pulbhaba/albedo-auth) overlay, which pins an eXplosion release and adds the `albedo` profile.
+3. **Run the Service**: Start the service using Gradle. For Albedo, use the [albedo-auth](https://github.com/pulbhaba/albedo-auth) overlay, which pins an eXplosion release and adds the `albedo` profile.
     ```bash
     ./gradlew :auth-api:bootRun
     ```
