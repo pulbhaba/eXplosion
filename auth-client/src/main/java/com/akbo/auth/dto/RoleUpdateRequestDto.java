@@ -11,7 +11,7 @@ public class RoleUpdateRequestDto extends AbstractDto {
     private String username;
     private String firstName;
     private String lastName;
-    private Role requestedRole;
+    private String requestedRole;
     private String evidence;
     private RoleUpdateRequestStatus status;
     private String resolvedBy;

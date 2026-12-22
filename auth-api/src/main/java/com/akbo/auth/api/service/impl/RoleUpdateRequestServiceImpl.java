@@ -1,12 +1,12 @@
 package com.akbo.auth.api.service.impl;
 
+import com.akbo.auth.api.config.RoleCatalog;
 import com.akbo.auth.api.service.RoleUpdateRequestService;
 import com.akbo.auth.dao.entity.RoleUpdateRequest;
 import com.akbo.auth.dao.entity.User;
 import com.akbo.auth.dao.entity.UserRole;
 import com.akbo.auth.dao.repository.RoleUpdateRequestRepository;
 import com.akbo.auth.dao.repository.UserRepository;
-import com.akbo.auth.dto.Role;
 import com.akbo.auth.dto.RoleUpdateRequestCreateDto;
 import com.akbo.auth.dto.RoleUpdateRequestDto;
 import com.akbo.auth.dto.RoleUpdateRequestResolutionDto;
@@ -26,12 +26,12 @@ import java.util.List;
 @RequiredArgsConstructor
 public class RoleUpdateRequestServiceImpl implements RoleUpdateRequestService {
 
-    private static final Role REQUESTABLE_ROLE = Role.ROLE_EDITOR;
     private static final String MISSING_REQUEST = "Role update request was not found.";
     private static final String REQUEST_NOT_PENDING = "Role update request is already resolved.";
 
     private final RoleUpdateRequestRepository roleUpdateRequestRepository;
     private final UserRepository userRepository;
+    private final RoleCatalog roleCatalog;
     private final Clock clock;
 
     @Override
@@ -126,11 +126,9 @@ public class RoleUpdateRequestServiceImpl implements RoleUpdateRequestService {
         requireRequestableRole(request.getRequestedRole());
     }
 
-    /** Role requests grant {@code ROLE_EDITOR} only; no other role is requestable or approvable. */
-    private void requireRequestableRole(final Role role) {
-        if (role != REQUESTABLE_ROLE) {
-            throw new BadRequestException("Only ROLE_EDITOR requests are supported.");
-        }
+    /** Only roles configured as requestable can be requested or approved. */
+    private void requireRequestableRole(final String role) {
+        roleCatalog.requireRequestable(role);
     }
 
     private RoleUpdateRequest loadRequest(final Long requestId) {
@@ -151,10 +149,10 @@ public class RoleUpdateRequestServiceImpl implements RoleUpdateRequestService {
                 .orElseThrow(() -> new NotFoundException("User was not found."));
     }
 
-    private boolean hasRole(final User user, final Role role) {
+    private boolean hasRole(final User user, final String role) {
         return user.getAuthorities() != null
                 && user.getAuthorities().stream()
-                        .anyMatch(authority -> authority.getRole() == role);
+                        .anyMatch(authority -> authority.getRole().equals(role));
     }
 
     private void resolve(

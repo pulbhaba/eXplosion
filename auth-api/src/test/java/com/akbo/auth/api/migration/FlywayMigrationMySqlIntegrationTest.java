@@ -140,7 +140,7 @@ class FlywayMigrationMySqlIntegrationTest {
 
         assertThat(historyType(database, "1")).containsExactly("BASELINE");
         assertThat(historyType(database, "3")).containsExactly("SQL");
-        assertThat(historyType(database, "4")).containsExactly("SQL");
+        assertThat(historyType(database, "5")).containsExactly("SQL");
         assertNoPendingMigrations(database);
         assertSameSchema(database, migratedReference("reference_dev"));
         assertAuthorizationBlobsAreMediumBlob(database);
@@ -172,7 +172,7 @@ class FlywayMigrationMySqlIntegrationTest {
         assertThat(historyType(database, "1")).containsExactly("BASELINE");
         assertThat(historyType(database, "2")).containsExactly("SQL");
         assertThat(historyType(database, "3")).containsExactly("SQL");
-        assertThat(historyType(database, "4")).containsExactly("SQL");
+        assertThat(historyType(database, "5")).containsExactly("SQL");
         assertNoPendingMigrations(database);
         assertSameSchema(database, migratedReference("reference_v010"));
         assertAuthorizationBlobsAreMediumBlob(database);

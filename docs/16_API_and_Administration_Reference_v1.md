@@ -55,18 +55,18 @@ User (any authenticated account):
   lockout; a wrong code answers `400` and, in disable and recovery-codes, also counts toward the lockout; a locked
   account gets `403`. A missing field answers `400`, and MFA in the wrong state `409`. Responses that carry
   the secret or codes are sent with `Cache-Control: no-store`.
-- `POST /user/role-requests` — Request `ROLE_EDITOR`
+- `POST /user/role-requests` — Request a role configured as requestable (`ROLE_EDITOR` under the `albedo` profile)
 - `GET /user/role-requests/me` — List the caller's own role requests
 - `POST /user/logout` — Revoke the caller's tokens
 
 Admin (`ROLE_ADMIN` only):
 
 - `GET /admin/promotions` — List role requests, optionally filtered by `status`
-- `POST /admin/promotions/{id}/approve` — Add `ROLE_EDITOR` to the requesting account
+- `POST /admin/promotions/{id}/approve` — Add the requested role to the requesting account
 - `POST /admin/promotions/{id}/reject` — Reject the request; roles are unchanged
 - `GET /admin/users` — List accounts; `query`, `role`, `enabled`, `page` and `size` parameters
 - `GET /admin/users/{username}` — Fetch one account (`AdminUserDto`)
-- `PUT /admin/users/{username}/roles/{role}` — Grant `ROLE_USER`, `ROLE_EDITOR` or `ROLE_ADMIN`
+- `PUT /admin/users/{username}/roles/{role}` — Grant a configured, assignable role (`ROLE_USER`, `ROLE_ADMIN` and, under the `albedo` profile, `ROLE_EDITOR`)
 - `DELETE /admin/users/{username}/roles/{role}` — Revoke a role
 - `PUT /admin/users/{username}/enabled` — Enable or disable the account with `{"enabled": true|false}`
 - `DELETE /admin/users/{username}/mfa` — Reset two-step sign-in for a user who lost the authenticator and the
@@ -185,6 +185,10 @@ curl -u "$CLIENT_ID:$CLIENT_SECRET" \
 ```
 
 ## Role model
+
+The roles an installation defines, which of them can be requested and their descriptions come from configuration
+(`app.auth.roles`, see the Roles section of the configuration reference). The core defines `ROLE_ADMIN` and
+`ROLE_USER`; the description below is the Albedo deployment (`albedo` profile).
 
 Roles are independent, non-overlapping permissions. No role implies another, so a person needs all three roles to
 hold all three sets of rights.

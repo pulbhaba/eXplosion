@@ -43,7 +43,7 @@ class AuthCliLauncherTest {
 
         assertThat(exitCode).isEqualTo(2);
         assertThat(outBytes.toString(StandardCharsets.UTF_8)).isEmpty();
-        assertThat(errBytes.toString(StandardCharsets.UTF_8)).contains("Unknown role");
+        assertThat(errBytes.toString(StandardCharsets.UTF_8)).contains("--username is required");
     }
 
     @Test

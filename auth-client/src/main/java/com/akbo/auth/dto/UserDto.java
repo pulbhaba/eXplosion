@@ -23,5 +23,5 @@ public class UserDto extends AbstractDto {
     private String displayName;
 
     private Boolean enabled;
-    private Set<Role> roles;
+    private Set<String> roles;
 }

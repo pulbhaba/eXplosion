@@ -1,7 +1,5 @@
 package com.akbo.auth.api.cli;
 
-import com.akbo.auth.dto.Role;
-
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -71,8 +69,7 @@ public class LocalUserCli {
                         command.firstName(),
                         command.lastName(),
                         command.enabled());
-        final String roles =
-                summary.roles().stream().map(Role::name).sorted().collect(Collectors.joining(", "));
+        final String roles = summary.roles().stream().sorted().collect(Collectors.joining(", "));
         out.println(
                 "Created local user '"
                         + summary.username()

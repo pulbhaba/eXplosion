@@ -664,7 +664,7 @@ class AdminUserManagementIntegrationTest {
                         .content("{\"enabled\":" + enabled + "}"));
     }
 
-    private List<Role> storedRoles(final String username) {
+    private List<String> storedRoles(final String username) {
         return userRepository.findByUsername(username).orElseThrow().getAuthorities().stream()
                 .map(authority -> authority.getRole())
                 .sorted()
@@ -699,7 +699,7 @@ class AdminUserManagementIntegrationTest {
         return ((Number) body.get("id")).longValue();
     }
 
-    private void createAccount(final String username, final Role... roles) {
+    private void createAccount(final String username, final String... roles) {
         UserDto account = new UserDto();
         account.setUsername(username);
         account.setPassword(PASSWORD);

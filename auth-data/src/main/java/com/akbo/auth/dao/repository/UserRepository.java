@@ -1,7 +1,6 @@
 package com.akbo.auth.dao.repository;
 
 import com.akbo.auth.dao.entity.User;
-import com.akbo.auth.dto.Role;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -38,5 +37,5 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
             "select count(distinct u) from User u join u.authorities a"
                     + " where a.role = :role and u.enabled = true and u.id <> :userId")
     long countOtherEnabledWithRole(
-            @Param("role") final Role role, @Param("userId") final Long userId);
+            @Param("role") final String role, @Param("userId") final Long userId);
 }

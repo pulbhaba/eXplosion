@@ -7,7 +7,6 @@ import com.akbo.auth.dao.repository.UserRepository;
 import com.akbo.auth.dto.AccountDto;
 import com.akbo.auth.dto.AccountPasswordChangeDto;
 import com.akbo.auth.dto.AccountUpdateDto;
-import com.akbo.auth.dto.Role;
 import com.akbo.auth.exception.BadRequestException;
 import com.akbo.auth.exception.ConflictException;
 import com.akbo.auth.exception.ForbiddenException;
@@ -154,12 +153,12 @@ public class AccountServiceImpl implements AccountService {
         dto.setLastName(user.getLastName());
         dto.setEmailAddress(user.getEmailAddress());
         dto.setDisplayName(user.getDisplayName());
-        final List<Role> roles =
+        final List<String> roles =
                 user.getAuthorities() == null
                         ? List.of()
                         : user.getAuthorities().stream()
                                 .map(UserRole::getRole)
-                                .sorted(Comparator.comparing(Role::name))
+                                .sorted(Comparator.naturalOrder())
                                 .toList();
         dto.setRoles(roles);
         dto.setCreatedTime(user.getCreatedTime());
