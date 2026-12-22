@@ -86,6 +86,7 @@ public class AuthorizationServerConfiguration {
             final UserService userService)
             throws Exception {
         OAuth2AuthorizationServerConfiguration.applyDefaultSecurity(http);
+        http.cors(Customizer.withDefaults());
 
         // Register password grant converter and provider on the token endpoint
         OAuth2AuthorizationServerConfigurer authorizationServerConfigurer =
