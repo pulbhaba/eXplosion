@@ -1,5 +1,7 @@
 package com.akbo.auth.api.service.impl;
 
+import com.akbo.auth.api.metrics.AuthenticationMetrics;
+import com.akbo.auth.api.metrics.AuthenticationMetrics.RevocationSource;
 import com.akbo.auth.api.service.TokenLogoutService;
 import com.akbo.auth.dao.entity.RevokedJwtToken;
 import com.akbo.auth.dao.repository.RevokedJwtTokenRepository;
@@ -19,6 +21,7 @@ public class TokenLogoutServiceImpl implements TokenLogoutService {
 
     private final RevokedJwtTokenRepository revokedJwtTokenRepository;
     private final OAuth2AuthorizationService authorizationService;
+    private final AuthenticationMetrics metrics;
 
     @Override
     @Transactional
@@ -46,6 +49,7 @@ public class TokenLogoutServiceImpl implements TokenLogoutService {
         revokedJwtTokenRepository.deleteByExpiresAtBefore(Instant.now());
         if (!revokedJwtTokenRepository.existsById(jwt.getId())) {
             revokedJwtTokenRepository.save(new RevokedJwtToken(jwt.getId(), jwt.getExpiresAt()));
+            metrics.tokensRevoked(RevocationSource.LOGOUT, 1);
         }
     }
 
@@ -58,6 +62,7 @@ public class TokenLogoutServiceImpl implements TokenLogoutService {
                 authorizationService.findByToken(refreshToken, OAuth2TokenType.REFRESH_TOKEN);
         if (authorization != null) {
             authorizationService.remove(authorization);
+            metrics.tokensRevoked(RevocationSource.LOGOUT, 1);
         }
     }
 }

@@ -1,7 +1,6 @@
 package com.akbo.auth.api.config;
 
 import static org.springframework.security.config.Customizer.withDefaults;
-import static org.springframework.security.crypto.factory.PasswordEncoderFactories.createDelegatingPasswordEncoder;
 import com.akbo.auth.api.oauth.AccountNameClaim;
 import com.akbo.auth.api.security.mfa.MfaCodeVerifier;
 import com.akbo.auth.api.security.mfa.MfaEnforcingAuthenticationProvider;
@@ -11,6 +10,8 @@ import com.akbo.auth.api.security.mfa.MfaSocialLoginSuccessHandler;
 import com.akbo.auth.api.service.UserService;
 import com.akbo.auth.api.service.impl.FederatedIdentityOAuth2UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
+import org.springframework.boot.actuate.health.HealthEndpoint;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -34,6 +35,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsPasswordService;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -60,9 +62,6 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
-import org.springframework.web.cors.CorsConfiguration;
-import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.time.Clock;
 import java.util.ArrayList;
@@ -136,7 +135,9 @@ public class BasicAuthWebSecurityConfiguration {
             UserService userService,
             SessionRegistry sessionRegistry,
             MfaCodeVerifier mfaCodeVerifier,
-            Clock clock)
+            Clock clock,
+            PasswordEncoder passwordEncoder,
+            UserDetailsPasswordService passwordUpgrades)
             throws Exception {
         // Form login and HTTP Basic authenticate through the chain's own manager (which also
         // carries the JWT resource-server provider), so register the user lookup on the chain. The
@@ -145,9 +146,13 @@ public class BasicAuthWebSecurityConfiguration {
         // Basic is refused.
         UserDetailsService accounts =
                 username -> toPrincipal(userService.loadUserByUsername(username));
-        DaoAuthenticationProvider passwordProvider =
-                new DaoAuthenticationProvider(passwordEncoder());
+        DaoAuthenticationProvider passwordProvider = new DaoAuthenticationProvider(passwordEncoder);
         passwordProvider.setUserDetailsService(accounts);
+        // A right password whose stored hash is outdated is re-encoded with the configured
+        // algorithm; the principal stays the plain user type
+        passwordProvider.setUserDetailsPasswordService(
+                (user, newPassword) ->
+                        toPrincipal(passwordUpgrades.updatePassword(user, newPassword)));
         http.authenticationProvider(
                 new MfaEnforcingAuthenticationProvider(passwordProvider, mfaCodeVerifier));
 
@@ -170,6 +175,11 @@ public class BasicAuthWebSecurityConfiguration {
                         requests ->
                                 requests.requestMatchers("/public/**", "/login/**", "/oauth2/**")
                                         .permitAll()
+                                        // Health and its probe groups: status only, unless ADMIN
+                                        .requestMatchers(EndpointRequest.to(HealthEndpoint.class))
+                                        .permitAll()
+                                        .requestMatchers(EndpointRequest.toAnyEndpoint())
+                                        .hasRole("ADMIN")
                                         .anyRequest()
                                         .authenticated())
                 .securityContext(
@@ -254,11 +264,6 @@ public class BasicAuthWebSecurityConfiguration {
     }
 
     @Bean
-    public PasswordEncoder passwordEncoder() {
-        return createDelegatingPasswordEncoder();
-    }
-
-    @Bean
     public JwtAuthenticationConverter jwtAuthenticationConverter() {
         JwtGrantedAuthoritiesConverter scopeAuthorities = new JwtGrantedAuthoritiesConverter();
         Converter<Jwt, Collection<GrantedAuthority>> authoritiesConverter =
@@ -279,12 +284,22 @@ public class BasicAuthWebSecurityConfiguration {
         return jwtAuthenticationConverter;
     }
 
+    /**
+     * Manager of the password grant. Like the hosted login, it re-encodes an outdated password hash
+     * after a successful sign-in.
+     */
     @Bean
-    public AuthenticationManager authenticationManager(HttpSecurity http, UserService userService)
+    public AuthenticationManager authenticationManager(
+            HttpSecurity http,
+            UserService userService,
+            PasswordEncoder passwordEncoder,
+            UserDetailsPasswordService passwordUpgrades)
             throws Exception {
         AuthenticationManagerBuilder builder =
                 http.getSharedObject(AuthenticationManagerBuilder.class);
-        builder.userDetailsService(userService).passwordEncoder(passwordEncoder());
+        builder.userDetailsService(userService)
+                .passwordEncoder(passwordEncoder)
+                .userDetailsPasswordManager(passwordUpgrades);
         return builder.build();
     }
 
@@ -360,16 +375,5 @@ public class BasicAuthWebSecurityConfiguration {
                     new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT));
         }
         return account;
-    }
-
-    @Bean
-    public CorsConfigurationSource corsConfigurationSource() {
-        CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of("*"));
-        configuration.setAllowedMethods(List.of("*"));
-        configuration.setAllowedHeaders(List.of("*"));
-        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-        source.registerCorsConfiguration("/**", configuration);
-        return source;
     }
 }

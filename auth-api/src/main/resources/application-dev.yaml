@@ -19,6 +19,9 @@ app:
       # Local development fallback for the albedo profile's web client secret when
       # APP_AUTH_CLIENT_SECRET is unset. Only this profile sets it.
       dev-client-secret: albedo-secret
+      # Local development fallback for the albedo profile's CORS origins when
+      # APP_AUTH_CORS_ALLOWED_ORIGINS is unset: the frontend dev server.
+      dev-cors-allowed-origins: http://localhost:8081,http://127.0.0.1:8081
     access-token-ttl: PT1H
     refresh-token-ttl: PT12H
     jwt:
