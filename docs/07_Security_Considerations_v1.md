@@ -4,6 +4,70 @@
 
 Describe how passwords and sensitive data will be encrypted.
 
+## Password storage
+
+Account passwords and the secrets of confidential OAuth clients are stored as one-way hashes, never in
+plain text. Every hash carries its algorithm as a prefix (`{argon2}...`, `{bcrypt}...`), so hashes of
+different algorithms and parameters can live side by side.
+
+### Algorithm and parameters
+
+New hashes use **Argon2id** by default, with the OWASP minimum parameters: 19 MiB of memory (19456 KiB),
+2 iterations, 1 lane, 16-byte salt, 32-byte hash. The algorithm and its parameters are set with
+`app.auth.password-hashing.*`:
+
+| Property | Environment variable | Default |
+| --- | --- | --- |
+| `app.auth.password-hashing.algorithm` (`argon2id` or `bcrypt`) | `APP_AUTH_PASSWORD_HASHING_ALGORITHM` | `argon2id` |
+| `app.auth.password-hashing.argon2.memory-kib` | `APP_AUTH_PASSWORD_HASHING_ARGON2_MEMORY_KIB` | `19456` |
+| `app.auth.password-hashing.argon2.iterations` | `APP_AUTH_PASSWORD_HASHING_ARGON2_ITERATIONS` | `2` |
+| `app.auth.password-hashing.argon2.parallelism` | `APP_AUTH_PASSWORD_HASHING_ARGON2_PARALLELISM` | `1` |
+| `app.auth.password-hashing.bcrypt.strength` (4 to 31) | `APP_AUTH_PASSWORD_HASHING_BCRYPT_STRENGTH` | `12` |
+
+`argon2.salt-length` (16) and `argon2.hash-length` (32) can also be set. A value out of range fails
+startup. The `local-user` command line uses the same settings.
+
+### Measurement
+
+Time to verify one password (average of 20 after 5 warm-up runs, one thread, Java 17, Spring Security
+6.5 with BouncyCastle 1.87) on an Intel Core i7-8550U laptop (4 cores, 8 threads, 1.8 GHz base). The
+machine was running other builds at the time (load average about 12), so the absolute times are
+higher than on an idle machine; the ratios are what matter.
+
+| Algorithm and parameters | Time per hash |
+| --- | --- |
+| BCrypt cost 10 (the earlier default) | 318 to 662 ms |
+| BCrypt cost 12 | 1759 to 1900 ms |
+| Argon2id m=16 MiB, t=2, p=1 (Spring Security 5.8 defaults) | 197 to 209 ms |
+| **Argon2id m=19 MiB, t=2, p=1 (default)** | **193 to 197 ms** |
+| Argon2id m=46 MiB, t=1, p=1 | 291 to 354 ms |
+| Argon2id m=64 MiB, t=3, p=1 | 1085 to 1140 ms |
+
+The default costs about as much CPU time as the earlier BCrypt cost 10 or less, while the 19 MiB of
+memory per hash makes guessing on GPUs and dedicated hardware far more expensive. Each concurrent
+sign-in holds that memory briefly, so 50 parallel sign-ins need about 1 GiB of heap on top of the
+service's usual use; size the heap, or lower the memory cost, for the expected login rate. Measure on
+the target hardware before raising the parameters: aim for well under one second per sign-in under
+the expected load.
+
+### Upgrading stored hashes
+
+- Stored hashes of every format Spring Security reads keep verifying, including the `{bcrypt}` cost 10
+  hashes written before Argon2id became the default.
+- After a successful password sign-in (hosted `/login` form, HTTP Basic, and the `password` grant) a
+  hash in another algorithm, or with weaker parameters than configured, is re-encoded with the current
+  settings and saved. A wrong password never changes the stored hash. With MFA the hash is re-encoded
+  once the password step succeeds, before the code is checked.
+- The re-encoded hash replaces the stored one only while that is still the hash that was verified, so a
+  password change or reset at the same moment is never overwritten. A re-encoding is not a password
+  change: it does not revoke tokens or end sessions.
+- Changing `algorithm` (for example back to `bcrypt`) or raising a parameter upgrades every account the
+  same way on its next sign-in. Accounts that never sign in keep their old hash.
+- Confidential client secrets use the same encoder. Startup provisioning (`app.auth.clients`) keeps a
+  stored secret hash while it still matches the configured secret, so restarts do not rehash it; the
+  Authorization Server re-encodes an outdated client secret hash on the client's next successful
+  authentication.
+
 ## Token Storage
 
 Explain where and how JWT tokens will be stored (e.g., in cookies, local storage).

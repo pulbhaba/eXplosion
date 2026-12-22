@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.akbo.auth.api.config.AuthClientsProperties.Client;
 import com.akbo.auth.api.config.AuthClientsProperties.ClientType;
 import com.akbo.auth.api.oauth.ClientAudiences;
+import com.akbo.auth.api.security.PasswordHashing;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
@@ -211,6 +213,44 @@ class ConfiguredClientProvisionerTest {
         provisioner.provision(repository);
 
         assertThat(repository.saves).isEqualTo(2);
+    }
+
+    @Test
+    void provision_keepsAnOlderMatchingSecretHashWithTheConfiguredEncoder() {
+        // A bcrypt hash written before Argon2id became the default: the configured encoder still
+        // verifies it, so startup keeps it instead of rehashing on every restart. The
+        // Authorization Server re-encodes it on the client's next successful authentication.
+        PasswordEncoder configured = PasswordHashing.encoder(new PasswordHashingProperties());
+        String bcryptHash = "{bcrypt}" + new BCryptPasswordEncoder(10).encode("web-secret");
+        FakeRepository repository = new FakeRepository();
+        repository.save(
+                RegisteredClient.from(
+                                new ConfiguredClientProvisioner(
+                                                properties(confidential("web")), passwordEncoder)
+                                        .toRegisteredClient(confidential("web"), null))
+                        .clientSecret(bcryptHash)
+                        .build());
+        ConfiguredClientProvisioner provisioner =
+                new ConfiguredClientProvisioner(properties(confidential("web")), configured);
+
+        provisioner.provision(repository);
+        provisioner.provision(repository);
+
+        assertThat(repository.saves).isEqualTo(1);
+        assertThat(repository.findByClientId("web").getClientSecret()).isEqualTo(bcryptHash);
+    }
+
+    @Test
+    void provision_hashesNewSecretsWithTheConfiguredAlgorithm() {
+        PasswordEncoder configured = PasswordHashing.encoder(new PasswordHashingProperties());
+        FakeRepository repository = new FakeRepository();
+
+        new ConfiguredClientProvisioner(properties(confidential("web")), configured)
+                .provision(repository);
+
+        String hash = repository.findByClientId("web").getClientSecret();
+        assertThat(hash).startsWith("{argon2}$argon2id$");
+        assertThat(configured.matches("web-secret", hash)).isTrue();
     }
 
     @Test
