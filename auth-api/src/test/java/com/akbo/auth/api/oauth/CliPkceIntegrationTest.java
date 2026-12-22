@@ -176,6 +176,7 @@ class CliPkceIntegrationTest {
         var jwt = jwtDecoder.decode((String) tokens.get("access_token"));
         assertThat(jwt.getAudience(), contains(CLIENT_ID));
         assertThat(jwt.getSubject(), equalTo(USERNAME));
+        assertThat(jwt.getClaimAsString("preferred_username"), equalTo(USERNAME));
         assertThat(jwt.getClaimAsStringList("roles"), hasItems("ROLE_USER", "ROLE_EDITOR"));
         assertThat(jwt.getClaimAsString("name"), equalTo(USERNAME));
     }

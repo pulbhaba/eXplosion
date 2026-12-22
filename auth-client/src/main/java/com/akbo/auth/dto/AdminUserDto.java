@@ -10,13 +10,21 @@ import java.util.List;
 public class AdminUserDto {
     private Long id;
     private String username;
+
+    /** The account's immutable opaque subject (see {@link AccountDto#getSubject()}). */
+    private String subject;
+
     private String firstName;
     private String lastName;
     private String emailAddress;
+
+    /** Whether the owner proved control of the email address. */
+    private boolean emailVerified;
+
     private String displayName;
 
     /** The roles the account holds, in a stable order. */
-    private List<Role> roles;
+    private List<String> roles;
 
     private boolean enabled;
 

@@ -86,7 +86,7 @@ public final class LocalUserCommandParser {
         String lastName = null;
         boolean disabled = false;
         boolean passwordFromStdin = false;
-        final Set<Role> roles = new LinkedHashSet<>();
+        final Set<String> roles = new LinkedHashSet<>();
 
         for (int index = 0; index < args.length; index++) {
             final String argument = args[index];
@@ -194,7 +194,7 @@ public final class LocalUserCommandParser {
                 false);
     }
 
-    private static void addRoles(final Set<Role> roles, final String value) {
+    private static void addRoles(final Set<String> roles, final String value) {
         final String[] values = value.split(",", -1);
         for (final String roleValue : values) {
             if (roleValue.isBlank()) {
@@ -204,20 +204,13 @@ public final class LocalUserCommandParser {
         }
     }
 
-    private static Role parseRole(final String value) {
+    /** Normalises a role name (case, dashes, missing prefix); the service validates it. */
+    private static String parseRole(final String value) {
         String normalized = value.trim().toUpperCase(Locale.ROOT).replace('-', '_');
         if (!normalized.startsWith(ROLE_PREFIX)) {
             normalized = ROLE_PREFIX + normalized;
         }
-        try {
-            return Role.valueOf(normalized);
-        } catch (IllegalArgumentException e) {
-            throw new LocalUserCliException(
-                    "Unknown role '"
-                            + value.trim()
-                            + "'. Valid roles: ROLE_ADMIN, ROLE_EDITOR, ROLE_POWER_USER, "
-                            + "ROLE_USER.");
-        }
+        return normalized;
     }
 
     private static String nextValue(

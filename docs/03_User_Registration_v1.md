@@ -3,7 +3,7 @@
 This chapter documents the user-facing lifecycle that is already implemented in the codebase.  
 The functionality currently exposed by the controllers now covers self-service registration,
 retrieving user information, and managing password resets. Together these endpoints provide
-the core onboarding workflow for Albedo Auth.
+the core onboarding workflow for eXplosion.
 
 ## Components Involved
 

@@ -1,14 +1,12 @@
 package com.akbo.auth.api.cli;
 
-import com.akbo.auth.dto.Role;
-
 import java.util.Set;
 
 /** Parsed local-user command. Passwords are deliberately not stored in this value. */
 public record LocalUserCommand(
         Action action,
         String username,
-        Set<Role> roles,
+        Set<String> roles,
         String email,
         String firstName,
         String lastName,

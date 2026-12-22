@@ -1,5 +1,6 @@
 package com.akbo.auth.api.service.impl;
 
+import com.akbo.auth.api.config.RoleCatalog;
 import com.akbo.auth.api.service.UserService;
 import com.akbo.auth.dao.entity.User;
 import com.akbo.auth.dao.entity.UserRole;
@@ -31,6 +32,8 @@ public class UserServiceImpl implements UserService {
     private final ModelMapper modelMapper;
 
     /** Application clock; the account lock check reads it (see {@link User#isLockedAt}). */
+    private final RoleCatalog roleCatalog;
+
     private final Clock clock;
 
     static final String USERNAME_NOT_AVAILABLE = UsernamePolicy.NOT_AVAILABLE_MESSAGE;
@@ -65,7 +68,11 @@ public class UserServiceImpl implements UserService {
         if (registration.getRoles() != null) {
             registration
                     .getRoles()
-                    .forEach(role -> newUser.getAuthorities().add(new UserRole(role)));
+                    .forEach(
+                            role -> {
+                                roleCatalog.require(role);
+                                newUser.getAuthorities().add(new UserRole(role));
+                            });
         }
         newUser.setPassword(passwordEncoder.encode(registration.getPassword()));
         try {
@@ -110,7 +117,12 @@ public class UserServiceImpl implements UserService {
         newUser.setEnabled(true);
         newUser.setAuthorities(new HashSet<>());
         if (user.getRoles() != null) {
-            user.getRoles().forEach(role -> newUser.getAuthorities().add(new UserRole(role)));
+            user.getRoles()
+                    .forEach(
+                            role -> {
+                                roleCatalog.require(role);
+                                newUser.getAuthorities().add(new UserRole(role));
+                            });
         }
         newUser.setPassword(passwordEncoder.encode(user.getPassword()));
         final User savedUser = userRepository.save(newUser);
@@ -171,9 +183,11 @@ public class UserServiceImpl implements UserService {
         final UserDto userDto = new UserDto();
         userDto.setId(user.getId());
         userDto.setUsername(user.getUsername());
+        userDto.setSubject(user.getSubject());
         userDto.setFirstName(user.getFirstName());
         userDto.setLastName(user.getLastName());
         userDto.setEmailAddress(user.getEmailAddress());
+        userDto.setEmailVerified(user.isEmailVerified());
         userDto.setDisplayName(user.getDisplayName());
         userDto.setEnabled(user.isEnabled());
         userDto.setRoles(new HashSet<>());

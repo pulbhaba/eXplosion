@@ -1,10 +1,10 @@
 package com.akbo.auth.api.service.impl;
 
+import com.akbo.auth.api.metrics.AuthenticationMetrics;
+import com.akbo.auth.api.metrics.AuthenticationMetrics.RevocationSource;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.core.AuthenticatedPrincipal;
 import org.springframework.security.core.session.SessionInformation;
 import org.springframework.security.core.session.SessionRegistry;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -25,14 +25,17 @@ public class CredentialRevocation {
     private final JdbcTemplate jdbcTemplate;
     private final TransactionTemplate transactionTemplate;
     private final SessionRegistry sessionRegistry;
+    private final AuthenticationMetrics metrics;
 
     public CredentialRevocation(
             final JdbcTemplate jdbcTemplate,
             final PlatformTransactionManager transactionManager,
-            final SessionRegistry sessionRegistry) {
+            final SessionRegistry sessionRegistry,
+            final AuthenticationMetrics metrics) {
         this.jdbcTemplate = jdbcTemplate;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.sessionRegistry = sessionRegistry;
+        this.metrics = metrics;
     }
 
     /** What a credential change revoked. */
@@ -44,10 +47,10 @@ public class CredentialRevocation {
      * commit or roll back together. An exception from {@code change} rolls back both and is
      * rethrown.
      *
-     * <p>Login sessions live in memory, outside the transaction. They are expired before the
-     * change, so no live session can authorise a new code while it runs, and again after it for any
-     * session that signed in with the old password in the meantime. Access tokens already issued
-     * stay valid until they expire.
+     * <p>Login sessions are expired outside the transaction (the session store commits on its own).
+     * They are expired before the change, so no live session can authorise a new code while it
+     * runs, and again after it for any session that signed in with the old password in the
+     * meantime. Access tokens already issued stay valid until they expire.
      */
     public Result replaceCredentials(final String username, final Runnable change) {
         int expired = expireLoginSessions(username);
@@ -58,7 +61,9 @@ public class CredentialRevocation {
                             return jdbcTemplate.update(DELETE_AUTHORIZATIONS_SQL, username);
                         });
         expired += expireLoginSessions(username);
-        return new Result(revoked == null ? 0 : revoked, expired);
+        final int revokedCount = revoked == null ? 0 : revoked;
+        metrics.tokensRevoked(RevocationSource.CREDENTIAL_CHANGE, revokedCount);
+        return new Result(revokedCount, expired);
     }
 
     /** What {@link #changeThenRevoke} returned and revoked. */
@@ -80,40 +85,26 @@ public class CredentialRevocation {
                             return jdbcTemplate.update(DELETE_AUTHORIZATIONS_SQL, username);
                         });
         final int expired = expireLoginSessions(username);
+        final int revokedCount = revoked == null ? 0 : revoked;
+        metrics.tokensRevoked(RevocationSource.CREDENTIAL_CHANGE, revokedCount);
         @SuppressWarnings("unchecked")
         final T result = (T) value[0];
-        return new Outcome<>(result, new Result(revoked == null ? 0 : revoked, expired));
+        return new Outcome<>(result, new Result(revokedCount, expired));
     }
 
     /**
-     * Expires every hosted-login session (form or social login) of the account. The next request on
-     * such a session is logged out and sent to the login page, so it can no longer complete the
-     * authorization-code flow without the new password.
+     * Expires every hosted-login session (form or social login) of the account. The sessions are
+     * found through the principal-name index of the shared session store and marked expired there,
+     * so the next request on such a session is logged out and sent to the login page whichever
+     * replica receives it; it can no longer complete the authorization-code flow without the new
+     * password.
      */
     private int expireLoginSessions(final String username) {
         int expired = 0;
-        for (Object principal : sessionRegistry.getAllPrincipals()) {
-            if (!username.equals(principalName(principal))) {
-                continue;
-            }
-            for (SessionInformation session : sessionRegistry.getAllSessions(principal, false)) {
-                session.expireNow();
-                expired++;
-            }
+        for (SessionInformation session : sessionRegistry.getAllSessions(username, false)) {
+            session.expireNow();
+            expired++;
         }
         return expired;
-    }
-
-    private static String principalName(final Object principal) {
-        if (principal instanceof UserDetails userDetails) {
-            return userDetails.getUsername();
-        }
-        if (principal instanceof AuthenticatedPrincipal authenticated) {
-            return authenticated.getName();
-        }
-        if (principal instanceof java.security.Principal named) {
-            return named.getName();
-        }
-        return String.valueOf(principal);
     }
 }

@@ -1,6 +1,6 @@
 # 5. JWT Token Generation
 
-Albedo Auth exposes the OAuth 2.0 token endpoint provided by Spring Authorization Server.  
+eXplosion exposes the OAuth 2.0 token endpoint provided by Spring Authorization Server.  
 Clients authenticate with their client credentials and, for user login, request tokens
 using the Resource Owner Password flow implemented in the API.
 
@@ -15,7 +15,9 @@ using the Resource Owner Password flow implemented in the API.
 - `password` – authenticates an existing user with username and password.
 - `client_credentials` – service-to-service access (no end user).
 - `refresh_token` – obtain a new access token using a previously issued refresh token.
-- `authorization_code` – available for future UI integrations; requires the redirect URI configured for the client.
+- `authorization_code` – browser, mobile and CLI sign-in through the hosted login page; requires a redirect URI
+  configured for the client, and PKCE for public clients. With the `openid` scope it also returns an ID token (see
+  [OpenID Connect](17_OpenID_Connect_v1.md)).
 
 ### Password Grant Request
 
@@ -64,10 +66,15 @@ The endpoint follows OAuth 2.0 error semantics, e.g.:
 
 ## Token Structure
 
+This section describes access tokens. ID tokens, issued by the `authorization_code` grant for `openid` requests,
+are described in [OpenID Connect](17_OpenID_Connect_v1.md#id-token); their `aud` is always the client id.
+
 JWT access tokens produced by the server contain:
 
 - **Header:** `alg` (`RS256`), `typ` (`JWT`), `kid` (identifier of the active RSA key).
 - **Payload Claims:** Standard claims (`iss`, `sub`, `aud`, `exp`, `iat`, `jti`) and granted scopes under `scope`.
+  For a user account, `sub` follows the client's subject type and `preferred_username` carries the username (see
+  [Subject](#subject)).
 - **Signature:** RS256 signature from the configured RSA key (see [Signing key](#signing-key)). The `kid` is the
   key's RFC 7638 thumbprint, so it stays the same across restarts for as long as the key does.
 
@@ -85,7 +92,7 @@ servers can show it as the account's public name, for example a novel's author, 
 - Like `roles`, `name` is read from the database each time an access token is issued, including on the
   `refresh_token` grant. A display name changed through `PATCH /user/me` appears in the next refreshed access token;
   tokens issued earlier keep the old value until they expire.
-- `name` is for display only. Identify the account by `sub` (the username), which never changes.
+- `name` is for display only. Identify the account by `sub` (see [Subject](#subject)).
 - Tokens from the `client_credentials` grant have no `name` claim.
 
 Example payload of a user access token (password grant):
@@ -101,9 +108,71 @@ Example payload of a user access token (password grant):
   "scope": "read write",
   "client_id": "albedo-client",
   "roles": ["ROLE_EDITOR", "ROLE_USER"],
+  "preferred_username": "reader01",
   "name": "Night Owl"
 }
 ```
+
+This is a token of `albedo-client`, whose subject type is `username`. The same token for a client with the default
+`opaque` subject type carries `"sub": "3f8c1d2e-5b7a-4c19-9e0d-6a2b4c8d1f07"` instead.
+
+### Subject
+
+Every account has an immutable, opaque **subject**: a random (version 4) UUID assigned when the account is created
+(registration, admin or CLI creation, first social login) and never changed or reused. Username, display name and
+email address stay separate attributes. Each client's **subject type** decides what its tokens carry as `sub`:
+
+| `subject-type` | `sub` of access tokens, ID tokens and userinfo |
+| --- | --- |
+| `opaque` (default) | The account's subject, for example `3f8c1d2e-5b7a-4c19-9e0d-6a2b4c8d1f07`. |
+| `username` | The account's username, as every token carried before subjects existed. |
+
+- Access and ID tokens of a user account always also carry `preferred_username`, the username, whatever the subject
+  type. Userinfo returns it with the `profile` scope.
+- One client uses one type for its access tokens, ID tokens and userinfo, so its ID token `sub` and userinfo `sub`
+  are always equal. The `refresh_token` grant issues the same `sub` again.
+- `client_credentials` tokens are unchanged: their `sub` is the client id and they carry no `preferred_username`.
+- The subject is returned as `subject` by `GET /user/me` (`AccountDto`), `GET /user/{username}` (`UserDto`) and the
+  admin account views (`AdminUserDto`).
+- Stored authorizations keep the username as their principal name, so issued refresh tokens keep working when a
+  client's subject type changes; the next token they produce carries the new type's `sub`.
+- Set the type per client with `app.auth.clients[<i>].subject-type`. A client registration made before subject types
+  existed and not provisioned from configuration since has no stored type and keeps the `username` subject.
+
+**Why not the username.** Usernames are account attributes, not identifiers. No endpoint renames an account today,
+but an operator can change a username in the database, and an account removed from the database frees its username
+for a new account. A consumer keyed on a username `sub` would then attach the old account's data to whoever holds
+the name. The opaque subject never changes and is never reused.
+
+**This service's own API.** `/user/**`, `/admin/**`, `POST /user/logout` and the MFA endpoints accept tokens of both
+types. A token whose `sub` differs from its `preferred_username` carries an opaque subject: the account is found by
+that subject (never by the `preferred_username` claim) and acts under its current username; a subject that matches
+no account answers `401`. Any other token (a `username` subject, a token issued before `preferred_username` existed,
+or a `client_credentials` token) is resolved by its `sub` as before.
+
+### Migration path for existing subjects
+
+The `V5` database migration gives every existing account a subject (see
+[Database migrations](13_Database_Migrations_v1.md#v5-account-subject)). Nothing else changes for existing tokens:
+
+1. **Albedo.** The `albedo` profile sets `subject-type=username` on `albedo-client`, `albedo-mobile` and
+   `albedo-cli`, so Albedo tokens keep the username as `sub` and only gain `preferred_username`. Albedo services and
+   data keyed on the username keep working without change.
+2. **Other deployments upgrading.** A configured client without `subject-type` gets `opaque`, so its tokens' `sub`
+   changes from the username to the subject at the first token issued after the upgrade. To keep the old meaning,
+   set `app.auth.clients[<i>].subject-type=username` on every client before upgrading, then migrate as below.
+3. **Moving a client to `opaque`.**
+   1. Update each consumer (resource server or relying party) to accept both forms: if `sub` equals
+      `preferred_username` (or the token has no `preferred_username`), it is a username; otherwise it is a subject.
+   2. Record the subject next to every stored username: read it from a new token of the account
+      (`sub` of an `opaque` client, or `subject` from `GET /user/me` with any token), or let an administrator export
+      it from `GET /admin/users`.
+   3. Re-key consumer data from the username to the subject, keeping the username only as a display or lookup
+      attribute.
+   4. Switch the client to `subject-type=opaque` and restart. Access tokens already issued keep their username `sub`
+      until they expire (at most the access-token TTL); refreshed and new tokens carry the subject.
+   5. Once no token with a username `sub` can still be valid, consumers can drop the username fallback.
+4. **Going back.** Setting `subject-type=username` again restores username subjects from the next issued token.
 
 ### Grant differences
 
@@ -114,37 +183,48 @@ Tokens are issued by the configured issuer (`app.auth.issuer`, default `http://l
 
 ## Lifetimes
 
-- **Access Token TTL:** Configurable via `app.auth.access-token-ttl` (default 1 hour).
-- **Refresh Token TTL:** Configurable via `app.auth.refresh-token-ttl` (default 12 hours).
-- Refresh tokens are reusable (`reuseRefreshTokens=true`); set to false when stricter rotation is required.
+- **Access Token TTL:** Configurable via `app.auth.access-token-ttl` (default 1 hour), or per client via
+  `app.auth.clients[<i>].access-token-ttl`.
+- **Refresh Token TTL:** Configurable via `app.auth.refresh-token-ttl` (default 12 hours), or per client via
+  `app.auth.clients[<i>].refresh-token-ttl`.
+- Confidential clients reuse refresh tokens (`reuseRefreshTokens=true`); public clients rotate them on every use.
 - Changing the password through `PUT /user/me/password` deletes every stored authorization of the account, so all
   of its refresh tokens stop working at once, and expires its hosted-login sessions, so none of them can obtain a
   new authorization code. Access tokens are self-contained JWTs and stay valid until they expire.
 
 ## Client Configuration
 
-Register confidential clients through configuration (see `application.properties`):
+Clients are configured as a list under `app.auth.clients[<i>].*` and provisioned at startup (created when missing,
+updated when they differ from the configuration). None is configured by default; the `albedo` profile
+from the [albedo-auth](https://github.com/pulbhaba/albedo-auth) overlay configures the three Albedo clients. See the README's
+[OAuth clients](../README.md#oauth-clients) for every key.
 
 ```
-app.auth.client-id=albedo-client
-app.auth.client-secret=albedo-secret
-app.auth.client-scopes=openid,profile,read,write
-app.auth.client-redirect-uri=http://127.0.0.1:8080/login/oauth2/code/albedo-client
+app.auth.clients[0].client-id=web
+app.auth.clients[0].type=confidential
+app.auth.clients[0].secret=${WEB_CLIENT_SECRET}
+app.auth.clients[0].grant-types=password,refresh_token
+app.auth.clients[0].scopes=read,write
+app.auth.clients[0].audiences=novels-api
 ```
 
 - Secrets are stored hashed with the configured `PasswordEncoder`.
-- Additional clients can be added by expanding the registration logic.
+- Access tokens carry the client's `audiences` as `aud`; a client without `audiences` gets its own client id, the
+  framework default, so each Albedo client's tokens carry `aud=<its client id>`.
+- `access-token-ttl` and `refresh-token-ttl` per client override the global lifetimes above.
+- `subject-type` (`opaque`, the default, or `username`) selects the tokens' `sub`; see [Subject](#subject). The
+  `albedo` profile sets `username` on its three clients.
 
 ## Resource Server Validation
 
-Protected resources in the Albedo Auth API (e.g., endpoints under `/user/**`) act as a Resource Server. They validate the JWT access token provided in the `Authorization` header.
+Protected resources in the eXplosion API (e.g., endpoints under `/user/**`) act as a Resource Server. They validate the JWT access token provided in the `Authorization` header.
 
 - **Header:** `Authorization: Bearer <access_token>`
 - **Validation:** The server uses its configured `JWKSource` to verify the JWT's signature and expiration. It accepts RS256 signatures from the current and, during a rotation, the previous key.
 
 ## JWKS Endpoint
 
-The server exposes its public keys at the JWKS (JSON Web Key Set) endpoint, allowing external resource servers to validate tokens issued by Albedo Auth.
+The server exposes its public keys at the JWKS (JSON Web Key Set) endpoint, allowing external resource servers to validate tokens issued by eXplosion.
 
 - **URL:** `GET /oauth2/jwks`
 - **Response:** Standard JWK Set with the public part of the current signing key and, during a rotation, the

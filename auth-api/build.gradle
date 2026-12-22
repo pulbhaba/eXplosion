@@ -15,7 +15,7 @@ ext['jackson-bom.version'] = '2.21.10'
 
 dependencyManagement {
     dependencies {
-        // Transitive from sendgrid-java; not managed by Spring Boot.
+        // Argon2 password hashing and sendgrid-java; not managed by Spring Boot.
         dependency 'org.bouncycastle:bcprov-jdk18on:1.87'
     }
 }
@@ -29,8 +29,12 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    // HTTP sessions in the database (spring_session tables, V6), shared by all replicas
+    implementation 'org.springframework.session:spring-session-jdbc'
     implementation 'org.springframework.boot:spring-boot-starter-mail'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    // Prometheus scrape format for /actuator/prometheus; version managed by the Boot BOM
+    runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
 
     // Authorization Server version is managed by the Spring Boot BOM
     implementation 'org.springframework.boot:spring-boot-starter-oauth2-authorization-server'
@@ -41,6 +45,9 @@ dependencies {
     // Versioned schema migrations (src/main/resources/db/migration); versions managed by the Boot BOM
     implementation 'org.flywaydb:flyway-core'
     implementation 'org.flywaydb:flyway-mysql'
+
+    // Argon2PasswordEncoder (password hashing) runs on BouncyCastle; version managed above
+    implementation 'org.bouncycastle:bcprov-jdk18on'
 
     // Utilities
     implementation 'org.modelmapper:modelmapper:3.2.0'

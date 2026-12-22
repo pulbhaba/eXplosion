@@ -1,4 +1,4 @@
-# Albedo Auth Service Architecture
+# eXplosion Service Architecture
 
 ## High-Level Architecture Diagram
 
@@ -90,8 +90,11 @@ JWK set, applies the default validators, and rejects a token whose `jti` is in `
 ### Token issuance flows
 
 Access tokens are RS256 JWTs signed with the current key. User tokens carry `sub` (username), `roles`, and `name`;
-client-credentials tokens carry an empty `roles` list (`[]`) and no `name`. The registered clients are
-created on first start from `app.auth.*` settings:
+client-credentials tokens carry an empty `roles` list (`[]`) and no `name`. Clients are configured under
+`app.auth.clients[<i>].*` and provisioned at startup: a missing client is created with its client id as
+registration id, an existing one is updated in place when it differs from the configuration, and registrations
+that are not configured are left alone. Without configuration no client is registered. The `albedo` profile
+from the [albedo-auth](https://github.com/pulbhaba/albedo-auth) overlay (outside the jar) configures the Albedo clients from the `app.auth.*` settings below:
 
 | Client | Type | Grants | Refresh tokens |
 |--------|------|--------|----------------|
@@ -244,9 +247,11 @@ flowchart LR
             authz["oauth2_authorization"]
             consent["oauth2_authorization_consent"]
         end
+        subgraph springSession["Spring Session (JDBC, schema by Flyway migrations)"]
+            sessions["SPRING_SESSION, SPRING_SESSION_ATTRIBUTES<br/>(hosted-login sessions)"]
+        end
     end
     subgraph memory["In memory, per instance"]
-        sessions["Session registry<br/>(form and social login sessions)"]
         rate["Rate-limit windows"]
     end
     users --- userRoles --- roles
@@ -259,8 +264,8 @@ flowchart LR
 | `role_update_requests` | `ROLE_EDITOR` requests and their review status | Reviewed under `/admin/promotions` |
 | `revoked_jwt_tokens` | `jti` and expiry of access tokens revoked by `POST /user/logout` | Expired rows are pruned on the next logout |
 | `oauth2_authorization` | Issued codes, access and refresh tokens per authorization | Logout removes the refresh token's authorization; `PUT /user/me/password` and a reset through `POST /public/change-password/` delete all of the account's authorizations in the transaction that saves the password |
-| `oauth2_registered_client` | `albedo-client`, `albedo-mobile` and `albedo-cli` | Saved on first start if missing |
-| Session registry | Login sessions by account | `PUT /user/me/password` and a reset through `POST /public/change-password/` expire them, so a stale session cannot authorise a new code |
+| `oauth2_registered_client` | The configured clients (`albedo-client`, `albedo-mobile` and `albedo-cli` with the `albedo` profile) | Created or updated from `app.auth.clients` at startup |
+| `SPRING_SESSION`, `SPRING_SESSION_ATTRIBUTES` | Hosted-login HTTP sessions (form, MFA step and social login), indexed by account | Shared by all replicas (see `14_Operations_v1.md`, "Login sessions"). `PUT /user/me/password` and a reset through `POST /public/change-password/` expire them, so a stale session cannot authorise a new code |
 
 ### How other Albedo services use auth
 
@@ -269,8 +274,8 @@ flowchart LR
   frontend signs in with the password grant, refreshes with the refresh-token grant, and logs out through
   `POST /user/logout` and `/oauth2/revoke`.
 - **Mobile apps:** sign in through the hosted login page with the authorization-code flow and PKCE as the public
-  `albedo-mobile` client. Their tokens carry `aud=albedo-mobile` (the framework sets `aud` to the requesting
-  client's id). `POST /user/logout` revokes the app's tokens but cannot end the browser's login session, so after a
+  `albedo-mobile` client. Their tokens carry `aud=albedo-mobile` (`aud` is the client's configured `audiences`,
+  which the `albedo` profile sets to each client's own id). `POST /user/logout` revokes the app's tokens but cannot end the browser's login session, so after a
   sign-out the apps send `prompt=login` on the next authorization request to show the login form again (see the
   README's "Authorization request parameters").
 - **Command-line tool (`albedo-cli`):** signs in like the mobile apps, through the hosted login page with the
@@ -286,7 +291,7 @@ flowchart LR
 
 ## Technology Stack
 
-The Albedo Auth service utilizes the following technologies:
+The eXplosion service utilizes the following technologies:
 
 - **Java 17**: Core programming language.
 - **Spring Boot 3.5.x**: Primary framework.
@@ -299,11 +304,11 @@ The Albedo Auth service utilizes the following technologies:
 
 ## Project Structure
 
-The Albedo Auth service is organized as a multi-module Gradle project:
+The eXplosion service is organized as a multi-module Gradle project:
 
 1. **`auth-client`**
     - Shared module containing DTOs (`UserDto`, `PasswordChangeDto`), custom exceptions, and common utilities (`PasswordTools`).
-    - Intended to be used as a dependency by other services that need to interact with Albedo Auth.
+    - Intended to be used as a dependency by other services that need to interact with eXplosion.
 
 2. **`auth-data`**
     - Data access layer containing JPA entities (`User`, `UserRole`, `PasswordChangeRequest`) and Spring Data repositories.
@@ -361,14 +366,14 @@ The authenticated API surface is intentionally small and composed of:
       `refresh_token`, and `authorization_code` grant types for issuing JWT access tokens.
     - Client authentication uses HTTP Basic or `client_id`/`client_secret` request parameters.
 
-# Albedo Auth Service - Build and Usage Instructions
+# eXplosion Service - Build and Usage Instructions
 
 ## Instructions for Use
 
 1. **Clone the Repository**: Clone the repository to your local machine.
     ```bash
     git clone <repository-url>
-    cd albedo-auth
+    cd eXplosion
     ```
 
 2. **Build the Project**: Use Gradle to build the project.
@@ -376,9 +381,9 @@ The authenticated API surface is intentionally small and composed of:
     ./gradlew build
     ```
 
-3. **Run the Service**: Start the service using Gradle.
+3. **Run the Service**: Start the service using Gradle. For Albedo, use the [albedo-auth](https://github.com/pulbhaba/albedo-auth) overlay, which pins an eXplosion release and adds the `albedo` profile.
     ```bash
-    ./gradlew bootRun
+    ./gradlew :auth-api:bootRun
     ```
 
 4. **Access the Endpoints**: Use a tool like Postman or cURL to interact with the API endpoints provided by the

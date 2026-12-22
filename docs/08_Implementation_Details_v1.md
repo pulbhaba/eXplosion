@@ -2,7 +2,7 @@
 
 ## Database Schema
 
-Albedo Auth uses MySQL as its primary data store. The schema consists of core tables for user management and standard tables required by Spring Authorization Server. Flyway creates and changes it through the versioned scripts in `auth-api/src/main/resources/db/migration`; see [Database Migrations](13_Database_Migrations_v1.md).
+eXplosion uses MySQL as its primary data store. The schema consists of core tables for user management and standard tables required by Spring Authorization Server. Flyway creates and changes it through the versioned scripts in `auth-api/src/main/resources/db/migration`; see [Database Migrations](13_Database_Migrations_v1.md).
 
 ### Core Tables
 
@@ -129,7 +129,7 @@ See `05_JWT_Token_Generation_v1.md` for details.
 
 ## Error Handling
 
-Albedo Auth uses a centralized error handling mechanism via `GlobalExceptionHandler`. Errors are returned in a standard format:
+eXplosion uses a centralized error handling mechanism via `GlobalExceptionHandler`. Errors are returned in a standard format:
 
 ### Error Response Format (`ErrorDto`)
 ```json

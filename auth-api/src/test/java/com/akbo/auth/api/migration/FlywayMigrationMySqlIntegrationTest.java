@@ -13,6 +13,11 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextImpl;
+import org.springframework.session.FindByIndexNameSessionRepository;
+import org.springframework.session.Session;
+import org.springframework.session.jdbc.JdbcIndexedSessionRepository;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -71,6 +76,20 @@ class FlywayMigrationMySqlIntegrationTest {
                 + " foreign key (user_id) references users (id) on delete cascade"
     };
 
+    /** The foreign keys of V8, which the entities do not map (they keep the account id). */
+    private static final String[] V8_FOREIGN_KEYS = {
+        "alter table email_verification_tokens add constraint fk_email_verification_tokens_user"
+                + " foreign key (user_id) references users (id) on delete cascade",
+        "alter table user_federated_identities add constraint fk_user_federated_identities_user"
+                + " foreign key (user_id) references users (id) on delete cascade"
+    };
+
+    /** What V6__spring_session.sql changes in Spring Session's MySQL schema script. */
+    private static final String[] SESSION_WIDENINGS = {
+        "alter table SPRING_SESSION modify PRINCIPAL_NAME varchar(255)",
+        "alter table SPRING_SESSION_ATTRIBUTES modify ATTRIBUTE_BYTES mediumblob not null"
+    };
+
     /** Base64 of 32 zero bytes: a throwaway MFA encryption key for these tests only. */
     private static final String MFA_TEST_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
@@ -81,6 +100,11 @@ class FlywayMigrationMySqlIntegrationTest {
     private static final MySQLContainer<?> MYSQL =
             new MySQLContainer<>("mysql:8.0").withUsername("root").withPassword("test");
 
+    // The albedo profile outside dev has no development secret: the deployment supplies one
+    private static final String[] ALBEDO_ARGS = {
+        "--spring.profiles.active=albedo", "--app.auth.client-secret=migration-test-secret"
+    };
+
     static boolean dockerAvailableOrCi() {
         return "true".equalsIgnoreCase(System.getenv("CI"))
                 || DockerClientFactory.instance().isDockerAvailable();
@@ -90,8 +114,9 @@ class FlywayMigrationMySqlIntegrationTest {
     void emptyDatabase_runsEveryMigrationAndPassesValidation() {
         final String database = createDatabase("fresh");
 
-        try (ConfigurableApplicationContext context = startService(database)) {
+        try (ConfigurableApplicationContext context = startService(database, ALBEDO_ARGS)) {
             assertThat(context.isRunning()).isTrue();
+            assertStoresLoginSessions(context);
         }
 
         final JdbcTemplate jdbc = jdbc(database);
@@ -100,10 +125,22 @@ class FlywayMigrationMySqlIntegrationTest {
         assertAuthorizationBlobsAreMediumBlob(database);
         assertStoresAttributesLargerThanBlob(database);
         assertThat(jdbc.queryForObject("select count(*) from roles", Integer.class)).isEqualTo(4);
-        assertThat(
-                        jdbc.queryForObject(
-                                "select count(*) from oauth2_registered_client", Integer.class))
-                .isPositive();
+        final String clientsQuery =
+                "select id, client_id, client_id_issued_at, client_secret, client_settings,"
+                        + " token_settings from oauth2_registered_client order by id";
+        final List<Map<String, Object>> clients = jdbc.queryForList(clientsQuery);
+        assertThat(clients)
+                .extracting(row -> row.get("id") + "=" + row.get("client_id"))
+                .containsExactly(
+                        "albedo-cli=albedo-cli",
+                        "albedo-client=albedo-client",
+                        "albedo-mobile=albedo-mobile");
+
+        // A restart with unchanged configuration leaves the stored clients as they are
+        try (ConfigurableApplicationContext context = startService(database, ALBEDO_ARGS)) {
+            assertThat(context.isRunning()).isTrue();
+        }
+        assertThat(jdbc.queryForList(clientsQuery)).isEqualTo(clients);
     }
 
     @Test
@@ -114,7 +151,7 @@ class FlywayMigrationMySqlIntegrationTest {
         jdbc(database)
                 .update(
                         "insert into users (id, username, display_name, failed_login_attempts)"
-                                + " values (42, 'kept', 'Pen', 0)");
+                                + " values (42, 'kept', 'Pen', 0), (43, 'kept-too', null, 0)");
         insertAuthorization(database);
 
         try (ConfigurableApplicationContext context = startService(database)) {
@@ -124,8 +161,14 @@ class FlywayMigrationMySqlIntegrationTest {
         assertThat(historyType(database, "1")).containsExactly("BASELINE");
         assertThat(historyType(database, "3")).containsExactly("SQL");
         assertThat(historyType(database, "4")).containsExactly("SQL");
+        assertThat(historyType(database, "5")).containsExactly("SQL");
+        assertThat(historyType(database, "6")).containsExactly("SQL");
+        assertThat(historyType(database, "7")).containsExactly("SQL");
+        assertThat(historyType(database, "8")).containsExactly("SQL");
         assertNoPendingMigrations(database);
         assertSameSchema(database, migratedReference("reference_dev"));
+        assertSubjectsBackfilled(database, 2);
+        assertEmailsUnverified(database, 2);
         assertAuthorizationBlobsAreMediumBlob(database);
         assertAuthorizationKept(database);
         assertStoresAttributesLargerThanBlob(database);
@@ -156,8 +199,14 @@ class FlywayMigrationMySqlIntegrationTest {
         assertThat(historyType(database, "2")).containsExactly("SQL");
         assertThat(historyType(database, "3")).containsExactly("SQL");
         assertThat(historyType(database, "4")).containsExactly("SQL");
+        assertThat(historyType(database, "5")).containsExactly("SQL");
+        assertThat(historyType(database, "6")).containsExactly("SQL");
+        assertThat(historyType(database, "7")).containsExactly("SQL");
+        assertThat(historyType(database, "8")).containsExactly("SQL");
         assertNoPendingMigrations(database);
         assertSameSchema(database, migratedReference("reference_v010"));
+        assertSubjectsBackfilled(database, 1);
+        assertEmailsUnverified(database, 1);
         assertAuthorizationBlobsAreMediumBlob(database);
         assertAuthorizationKept(database);
         assertThat(
@@ -182,8 +231,8 @@ class FlywayMigrationMySqlIntegrationTest {
             for (int id = 1; id <= accounts; id++) {
                 jdbc(database)
                         .update(
-                                "insert into users (id, username, password, failed_login_attempts)"
-                                        + " values (?, ?, '{noop}unused', 0)",
+                                "insert into users (id, username, password, failed_login_attempts,"
+                                        + " subject) values (?, ?, '{noop}unused', 0, uuid())",
                                 id,
                                 "racer" + id);
             }
@@ -231,7 +280,8 @@ class FlywayMigrationMySqlIntegrationTest {
                         "--spring.flyway.enabled=false",
                         "--spring.jpa.hibernate.ddl-auto=create",
                         "--spring.sql.init.mode=always",
-                        "--spring.sql.init.schema-locations=" + SAS_SCHEMA_SCRIPTS)) {
+                        "--spring.sql.init.schema-locations=" + SAS_SCHEMA_SCRIPTS,
+                        "--spring.session.jdbc.initialize-schema=always")) {
             assertThat(context.isRunning()).isTrue();
         }
         // The Authorization Server's schema script is database-neutral and declares BLOB; its
@@ -242,10 +292,104 @@ class FlywayMigrationMySqlIntegrationTest {
         // does not create the foreign keys V4 declares. Add them the same way V4 does.
         jdbc(generated).execute(MFA_FOREIGN_KEYS[0]);
         jdbc(generated).execute(MFA_FOREIGN_KEYS[1]);
+        // The same for the verification links and linked identities of V8
+        for (String foreignKey : V8_FOREIGN_KEYS) {
+            jdbc(generated).execute(foreignKey);
+        }
+        // Spring Session's own MySQL script (not entities) with the two widenings V6 makes
+        for (String widening : SESSION_WIDENINGS) {
+            jdbc(generated).execute(widening);
+        }
 
         assertSameSchema(migrated, generated);
         assertThat(jdbc(migrated).queryForObject("select next_val from user_sequence", Long.class))
                 .isEqualTo(100000L);
+    }
+
+    /** A session with a signed-in context and a large attribute is stored and found again. */
+    private static void assertStoresLoginSessions(final ConfigurableApplicationContext context) {
+        @SuppressWarnings("unchecked")
+        final FindByIndexNameSessionRepository<Session> sessions =
+                (FindByIndexNameSessionRepository<Session>)
+                        (FindByIndexNameSessionRepository<?>)
+                                context.getBean(JdbcIndexedSessionRepository.class);
+        final Session session = sessions.createSession();
+        final String username = "s".repeat(200);
+        session.setAttribute(
+                "SPRING_SECURITY_CONTEXT",
+                new SecurityContextImpl(
+                        UsernamePasswordAuthenticationToken.authenticated(
+                                username, null, List.of())));
+        session.setAttribute("large", new byte[LARGER_THAN_BLOB]);
+        sessions.save(session);
+
+        assertThat(sessions.findByPrincipalName(username)).containsOnlyKeys(session.getId());
+        assertThat((byte[]) sessions.findById(session.getId()).getAttribute("large"))
+                .hasSize(LARGER_THAN_BLOB);
+        sessions.deleteById(session.getId());
+    }
+
+    /**
+     * Every account that existed before V5 has a subject: a distinct random (version 4) UUID, and
+     * the column is unique and required.
+     */
+    private static void assertSubjectsBackfilled(final String database, final int accounts) {
+        final JdbcTemplate jdbc = jdbc(database);
+        final List<String> subjects =
+                jdbc.queryForList("select subject from users order by id", String.class);
+        assertThat(subjects)
+                .hasSize(accounts)
+                .doesNotHaveDuplicates()
+                .allSatisfy(
+                        subject ->
+                                assertThat(subject)
+                                        .matches(
+                                                "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}"
+                                                        + "-[89ab][0-9a-f]{3}-[0-9a-f]{12}"));
+        assertThat(
+                        jdbc.queryForObject(
+                                "select is_nullable from information_schema.columns"
+                                        + " where table_schema = ? and table_name = 'users'"
+                                        + " and column_name = 'subject'",
+                                String.class,
+                                database))
+                .isEqualTo("NO");
+        assertThat(
+                        jdbc.queryForObject(
+                                "select count(*) from information_schema.statistics"
+                                        + " where table_schema = ? and table_name = 'users'"
+                                        + " and index_name = 'uk_users_subject'"
+                                        + " and non_unique = 0",
+                                Integer.class,
+                                database))
+                .isEqualTo(1);
+    }
+
+    /**
+     * Every account that existed before V8 starts with an unverified email address, the column is
+     * required, and an insert that does not name it gets false.
+     */
+    private static void assertEmailsUnverified(final String database, final int accounts) {
+        final JdbcTemplate jdbc = jdbc(database);
+        assertThat(jdbc.queryForList("select email_verified from users", Boolean.class))
+                .hasSize(accounts)
+                .containsOnly(false);
+        assertThat(
+                        jdbc.queryForObject(
+                                "select is_nullable from information_schema.columns"
+                                        + " where table_schema = ? and table_name = 'users'"
+                                        + " and column_name = 'email_verified'",
+                                String.class,
+                                database))
+                .isEqualTo("NO");
+        jdbc.update(
+                "insert into users (id, username, failed_login_attempts, subject)"
+                        + " values (900, 'after-v8', 0, uuid())");
+        assertThat(
+                        jdbc.queryForObject(
+                                "select email_verified from users where id = 900", Boolean.class))
+                .isFalse();
+        jdbc.update("delete from users where id = 900");
     }
 
     private static void assertAuthorizationBlobsAreMediumBlob(final String database) {

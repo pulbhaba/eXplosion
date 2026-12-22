@@ -19,4 +19,8 @@ COPY --from=builder /workspace/auth-api/build/libs/auth-api.jar app.jar
 
 EXPOSE 8080
 
+# BusyBox wget ships with the Alpine base image; it exits non-zero on any non-2xx response.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD wget -q -O /dev/null http://127.0.0.1:8080/actuator/health/liveness || exit 1
+
 ENTRYPOINT ["java", "-jar", "app.jar"]

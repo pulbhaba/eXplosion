@@ -1,6 +1,5 @@
 package com.akbo.auth.dao.entity;
 
-import com.akbo.auth.dto.Role;
 import com.akbo.auth.dto.RoleUpdateRequestStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -35,9 +34,8 @@ public class RoleUpdateRequest extends AbstractEntity {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 64)
-    private Role requestedRole;
+    private String requestedRole;
 
     @Column(length = 2048)
     private String evidence;

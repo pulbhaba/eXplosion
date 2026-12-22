@@ -109,6 +109,71 @@ so Hibernate does not generate the foreign keys; the migration test adds them to
 generates before comparing it with the migrated one. On H2 (the regular tests) the tables come from
 the entities, without foreign keys.
 
+## V5: account subject
+
+`V5__add_account_subject.sql` gives every account an immutable opaque subject (#87), the `sub` of
+tokens for clients with the `opaque` subject type (see
+[Subject](05_JWT_Token_Generation_v1.md#subject)):
+
+1. adds `users.subject` (`varchar(36)`), nullable at first;
+2. fills it for every existing account with a random version 4 UUID in lower-case text form, built
+   from `RANDOM_BYTES` per row (MySQL's `UUID()` returns version 1 values, which expose the server's
+   MAC address and the time);
+3. makes the column `NOT NULL` and adds the unique key `uk_users_subject`;
+4. adds the nullable `subject` and `subject_mod` columns to `users_aud`; existing audit rows stay
+   without a subject.
+
+New accounts get their subject from the application when they are first stored, and it is never
+updated. The `ALTER TABLE ... MODIFY` and the unique key rebuild `users`, so they briefly lock it; the
+table is small. Other data is unchanged. The migration test checks on a fresh and on both kinds of
+upgraded database that every existing account got a distinct version 4 UUID and that the column is
+required and unique. On H2 (the regular tests) the column comes from the entity.
+
+`UPDATE ... RANDOM_BYTES()` is not deterministic, so a source using statement-based binary logging
+(`binlog_format=STATEMENT`) logs a warning and replicas would get different subjects; MySQL 8's
+default row-based logging is not affected.
+
+## V6: login session tables
+
+`V6__spring_session.sql` adds the two Spring Session JDBC tables that hold the hosted-login HTTP
+sessions (#91; see `14_Operations_v1.md`, "Login sessions") and touches no existing table or data:
+
+- `SPRING_SESSION`: one row per session, primary key `PRIMARY_ID`, unique `SESSION_ID`, indexes on
+  `EXPIRY_TIME` (cleanup) and `PRINCIPAL_NAME` (the account's sessions).
+- `SPRING_SESSION_ATTRIBUTES`: one row per attribute, foreign key to `SPRING_SESSION` with
+  `ON DELETE CASCADE`.
+
+The script is Spring Session's MySQL schema with two widenings: `PRINCIPAL_NAME` is
+`varchar(255)` like `users.username` (the script has 100), and `ATTRIBUTE_BYTES` is `MEDIUMBLOB`
+like the V3 columns. The application never creates these tables
+(`spring.session.jdbc.initialize-schema=never`). The migration test lets Spring Session create its
+own script next to the Hibernate schema, applies the same two widenings, and compares the result
+with the migrated schema. The H2 tests run `V6` itself, which H2's MySQL mode accepts.
+
+## V7: roles as strings
+
+`V7__roles_as_strings.sql` changes the role columns from the MySQL `enum('ROLE_ADMIN','ROLE_EDITOR',
+'ROLE_POWER_USER','ROLE_USER')` to `varchar(64)` (#94): `roles.role`, `user_roles.role`,
+`role_update_requests.requested_role` and the `roles_aud`, `user_roles_aud` and `role_update_requests_aud`
+columns. Role names are validated against the configured roles (`app.auth.roles`), so the database no longer
+fixes the set. Stored values are unchanged. The foreign key from `user_roles` to `roles` is dropped while the
+referenced column changes type and recreated under its name. V6 is reserved for another change.
+
+## V8: email verification and linked social identities
+
+`V8__email_verification_and_federated_identities.sql` (#93) adds:
+
+- `users.email_verified` (`bit(1) NOT NULL DEFAULT b'0'`): every existing account starts unverified. The audit table
+  gets the nullable `email_verified` and `email_verified_mod` columns, as for other audited columns.
+- `email_verification_tokens`: one row per verification link: the account, the SHA-256 hash of the link's token
+  (unique), the address it was sent to, and when it was created, expires and was used.
+- `user_federated_identities`: social-login identities linked to accounts: the provider's registration id and its
+  subject (unique together). Existing social-login accounts get their row on their next sign-in, if the linking
+  policy allows it (see `11_Social_Login_v1.md`).
+
+Both new tables have a foreign key to `users` with `ON DELETE CASCADE`; the entities keep the account id as a plain
+column, so the migration test adds the two foreign keys to the Hibernate schema before comparing, as for V4.
+
 ## Existing databases and the baseline
 
 Databases created before Flyway (the local Docker Compose stack and production) already contain every
@@ -165,11 +230,20 @@ first Flyway deploy, by hand or with a reconcile migration like `V2`, and the ch
 deploy, the same dump of the upgraded database should match a fresh database migrated to the latest
 version (V1 plus every later migration) plus `flyway_schema_history`.
 
+## Consumer migrations
+
+A project that consumes eXplosion can add its own migrations with `app.auth.extra-migration-locations`
+(`APP_AUTH_EXTRA_MIGRATION_LOCATIONS`, comma-separated Flyway locations, empty by default). They are appended to
+`classpath:db/migration` and run in the same Flyway run. The core owns versions `V1` to `V999`; consumer
+migrations must be `V1000` or higher, and startup fails when a consumer location holds a lower version
+(`ConsumerMigrationConfiguration`). `ConsumerMigrationConfigurationTest` fails the build if a core migration is ever
+`V1000` or higher. See the [consumer guide](18_Consumer_Guide_v1.md#consumer-migrations).
+
 ## Adding a migration
 
 1. Change the entity (or add one) in `auth-data`.
 2. Add `auth-api/src/main/resources/db/migration/V<next>__<what_changes>.sql`, for example
-   `V2__add_users_last_login.sql`. Versions are integers, one higher than the latest; the description
+   `V2__add_users_last_login.sql`. Versions are integers, one higher than the latest and always below 1000 (`V1000` and up belong to consumers); the description
    uses underscores for spaces.
 3. Write MySQL 8.0 DDL that produces exactly what Hibernate expects: the column types, nullability
    and constraint names it would generate. Reuse the constraint names from earlier scripts when

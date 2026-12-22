@@ -1,5 +1,8 @@
 package com.akbo.auth.api.oauth;
 
+import static com.akbo.auth.api.support.MockMvcSessionSupport.storedAttribute;
+import static com.akbo.auth.api.support.MockMvcSessionSupport.storedId;
+import static com.akbo.auth.api.support.MockMvcSessionSupport.storedSession;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -19,6 +22,7 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.session.jdbc.JdbcIndexedSessionRepository;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -60,6 +64,7 @@ class AuthorizePromptIntegrationTest {
     @Autowired ObjectMapper objectMapper;
     @Autowired JwtDecoder jwtDecoder;
     @Autowired org.springframework.security.core.session.SessionRegistry sessionRegistry;
+    @Autowired JdbcIndexedSessionRepository sessionRepository;
 
     @BeforeEach
     void createUsers() {
@@ -82,7 +87,9 @@ class AuthorizePromptIntegrationTest {
         assertThat(fresh, notNullValue());
         assertThat(fresh.getId(), not(equalTo(session.getId())));
         // The new session is not signed in
-        assertThat(fresh.getAttribute("SPRING_SECURITY_CONTEXT"), nullValue());
+        assertThat(storedId(fresh), notNullValue());
+        assertThat(
+                storedAttribute(sessionRepository, fresh, "SPRING_SECURITY_CONTEXT"), nullValue());
     }
 
     @Test
@@ -264,14 +271,16 @@ class AuthorizePromptIntegrationTest {
 
     @Test
     void promptLogin_withSessionNobodyIsSignedInTo_keepsSessionState() throws Exception {
-        MockHttpSession session = new MockHttpSession();
-        session.setAttribute("other-in-flight-state", "kept");
+        MockHttpSession session =
+                storedSession(sessionRepository, Map.of("other-in-flight-state", "kept"));
 
         mockMvc.perform(authorize(Map.of("prompt", "login", "state", "keep")).session(session))
                 .andExpect(redirectedUrl("/login"));
 
         assertThat(session.isInvalid(), is(false));
-        assertThat(session.getAttribute("other-in-flight-state"), equalTo("kept"));
+        assertThat(
+                storedAttribute(sessionRepository, session, "other-in-flight-state"),
+                equalTo("kept"));
         String resumed = loginAndGetRedirect(session, "prompt-first");
         assertThat(resumed, not(containsString("prompt")));
         String location = redirectOf(get(URI.create(resumed)).session(session));
@@ -368,7 +377,7 @@ class AuthorizePromptIntegrationTest {
     @Test
     void promptNone_withSessionExpiredByPasswordChange_returnsLoginRequired() throws Exception {
         MockHttpSession session = login(null, "prompt-first");
-        sessionRegistry.getSessionInformation(session.getId()).expireNow();
+        sessionRegistry.getSessionInformation(storedId(session)).expireNow();
 
         String location = redirectOf(authorize(Map.of("prompt", "none")).session(session));
 

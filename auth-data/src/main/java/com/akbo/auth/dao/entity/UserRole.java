@@ -1,6 +1,5 @@
 package com.akbo.auth.dao.entity;
 
-import com.akbo.auth.dto.Role;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -18,11 +17,11 @@ import org.springframework.security.core.GrantedAuthority;
 public class UserRole implements GrantedAuthority {
 
     @Id
-    @Enumerated(EnumType.STRING)
-    private Role role;
+    @Column(name = "role", length = 64, nullable = false)
+    private String role;
 
     @Override
     public String getAuthority() {
-        return role.getRoleName();
+        return role;
     }
 }

@@ -1,5 +1,7 @@
 package com.akbo.auth.api.security.mfa;
 
+import static com.akbo.auth.api.support.MockMvcSessionSupport.isLoginSessionOf;
+import static com.akbo.auth.api.support.MockMvcSessionSupport.storedAttribute;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
@@ -26,6 +28,7 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.session.jdbc.JdbcIndexedSessionRepository;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -74,7 +77,11 @@ import java.util.concurrent.atomic.AtomicReference;
             "spring.security.oauth2.client.registration.test-idp.scope=profile",
             "spring.security.oauth2.client.provider.test-idp.authorization-uri="
                     + "https://idp.example/authorize",
-            "spring.security.oauth2.client.provider.test-idp.user-name-attribute=sub"
+            "spring.security.oauth2.client.provider.test-idp.user-name-attribute=sub",
+            // The identity provider asserts verified addresses, and the accounts' addresses are
+            // not verified here, so its identities link under verified-provider-email
+            "app.auth.social-login.providers.test-idp.trust-email-verified=true",
+            "app.auth.social.linking-policy=verified-provider-email"
         })
 @DirtiesContext
 class MfaSocialLoginIntegrationTest {
@@ -92,6 +99,7 @@ class MfaSocialLoginIntegrationTest {
     @Autowired UserService userService;
     @Autowired MfaService mfaService;
     @Autowired SessionRegistry sessionRegistry;
+    @Autowired JdbcIndexedSessionRepository sessionRepository;
 
     @TestBean Clock clock;
 
@@ -138,7 +146,7 @@ class MfaSocialLoginIntegrationTest {
         assertThat(authenticated(session), is(false));
         assertThat(pending(session), notNullValue());
         assertThat(pending(session).username(), is(username));
-        assertThat(sessionRegistry.getSessionInformation(session.getId()), nullValue());
+        assertThat(isLoginSessionOf(sessionRegistry, session, username), is(false));
         // The session does not reach a protected page before the second step
         mockMvc.perform(get("/protected-page").session(session).accept(MediaType.TEXT_HTML))
                 .andExpect(status().is3xxRedirection())
@@ -156,7 +164,7 @@ class MfaSocialLoginIntegrationTest {
 
         assertThat(authenticated(session), is(true));
         assertThat(pending(session), nullValue());
-        assertThat(sessionRegistry.getSessionInformation(session.getId()), notNullValue());
+        assertThat(isLoginSessionOf(sessionRegistry, session, username), is(true));
         // Signed in, so the unknown page answers 404 rather than a redirect to the login
         mockMvc.perform(get("/protected-page").session(session).accept(MediaType.TEXT_HTML))
                 .andExpect(status().isNotFound());
@@ -230,12 +238,14 @@ class MfaSocialLoginIntegrationTest {
         return new Mfa(secret, recoveryCodes, step);
     }
 
-    private static PendingMfaLogin pending(final MockHttpSession session) {
-        return (PendingMfaLogin) session.getAttribute(PendingMfaLogin.SESSION_ATTRIBUTE);
+    private PendingMfaLogin pending(final MockHttpSession session) {
+        return storedAttribute(sessionRepository, session, PendingMfaLogin.SESSION_ATTRIBUTE);
     }
 
-    private static boolean authenticated(final MockHttpSession session) {
-        return session.getAttribute(
+    private boolean authenticated(final MockHttpSession session) {
+        return storedAttribute(
+                        sessionRepository,
+                        session,
                         HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY)
                 != null;
     }
@@ -251,8 +261,8 @@ class MfaSocialLoginIntegrationTest {
 
     /**
      * The identity provider's token endpoint (any code) and user-info endpoint, which reports the
-     * account in {@link #SIGNED_IN} as {@code preferred_username}, the name the federated lookup
-     * matches local accounts by when there is no email.
+     * address of the account in {@link #SIGNED_IN} as verified, so the federated lookup links the
+     * identity to that account.
      */
     private static HttpServer startIdentityProvider() {
         try {
@@ -275,9 +285,9 @@ class MfaSocialLoginIntegrationTest {
                                 exchange,
                                 "{\"sub\":\"idp-"
                                         + username
-                                        + "\",\"preferred_username\":\""
+                                        + "\",\"email\":\""
                                         + username
-                                        + "\"}");
+                                        + "@example.com\",\"email_verified\":true}");
                     });
             server.start();
             return server;

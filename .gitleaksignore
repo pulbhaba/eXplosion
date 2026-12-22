@@ -30,3 +30,10 @@ d98012f1296bae91951aa3a050c37de4ee851d43:api.http:generic-api-key:47
 # test bytes) used only by the test profile and the MFA service test.
 1adc3c48811622aeed1eae8aa4e4332a3ce17f82:auth-api/src/test/resources/application-test.properties:generic-api-key:39
 1adc3c48811622aeed1eae8aa4e4332a3ce17f82:auth-api/src/test/java/com/akbo/auth/api/mfa/MfaServiceIntegrationTest.java:generic-api-key:44
+#
+# Reviewed 2026-12-23 (#96): curl examples in the rewritten README and
+# docs/15, docs/16 that use the documented local development client
+# credentials (albedo-client:albedo-secret, demo-service:demo-secret).
+8391d6eb32bb5517996b1f23611f43ed695a1b4d:README.md:curl-auth-user:139
+8391d6eb32bb5517996b1f23611f43ed695a1b4d:docs/16_API_and_Administration_Reference_v1.md:curl-auth-user:164
+8391d6eb32bb5517996b1f23611f43ed695a1b4d:docs/15_Configuration_and_Deployment_Reference_v1.md:curl-auth-user:97

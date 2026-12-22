@@ -1,5 +1,8 @@
 package com.akbo.auth.api.security;
 
+import static com.akbo.auth.api.support.MockMvcSessionSupport.isLoginSessionOf;
+import static com.akbo.auth.api.support.MockMvcSessionSupport.storedAttribute;
+import static com.akbo.auth.api.support.MockMvcSessionSupport.storedId;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.emptyOrNullString;
@@ -32,9 +35,9 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
-import org.springframework.security.core.session.SessionInformation;
 import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.session.jdbc.JdbcIndexedSessionRepository;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.convention.TestBean;
@@ -72,6 +75,7 @@ class AdminMfaResetIntegrationTest {
     @Autowired UserMfaRecoveryCodeRepository recoveryCodeRepository;
     @Autowired MfaService mfaService;
     @Autowired SessionRegistry sessionRegistry;
+    @Autowired JdbcIndexedSessionRepository sessionRepository;
     @Autowired ObjectMapper objectMapper;
 
     @TestBean Clock clock;
@@ -99,12 +103,12 @@ class AdminMfaResetIntegrationTest {
         MockHttpSession signedIn = new MockHttpSession();
         formLogin(signedIn, username);
         submitCode(signedIn, mfa.recoveryCodes().get(1)).andExpect(redirectedUrl("/"));
-        SessionInformation signedInSession =
-                sessionRegistry.getSessionInformation(signedIn.getId());
-        assertThat(signedInSession, notNullValue());
+        assertThat(isLoginSessionOf(sessionRegistry, signedIn, username), is(true));
         MockHttpSession waiting = new MockHttpSession();
         formLogin(waiting, username);
-        assertThat(waiting.getAttribute(PendingMfaLogin.SESSION_ATTRIBUTE), notNullValue());
+        assertThat(
+                storedAttribute(sessionRepository, waiting, PendingMfaLogin.SESSION_ATTRIBUTE),
+                notNullValue());
 
         resetMfa(username)
                 .andExpect(status().isOk())
@@ -118,7 +122,7 @@ class AdminMfaResetIntegrationTest {
         refresh(refreshToken)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error", equalTo("invalid_grant")));
-        assertThat(signedInSession.isExpired(), is(true));
+        assertThat(sessionRegistry.getSessionInformation(storedId(signedIn)).isExpired(), is(true));
         // The waiting second step cannot complete, not even with a recovery code
         submitCode(waiting, mfa.recoveryCodes().get(0)).andExpect(redirectedUrl("/login"));
         assertThat(authenticated(waiting), is(false));
@@ -234,7 +238,7 @@ class AdminMfaResetIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken));
     }
 
-    private String newUser(final Role... roles) {
+    private String newUser(final String... roles) {
         String username = "mfareset-" + UUID.randomUUID().toString().substring(0, 8);
         UserDto user = new UserDto();
         user.setUsername(username);
@@ -307,8 +311,10 @@ class AdminMfaResetIntegrationTest {
                         .param("code", code));
     }
 
-    private static boolean authenticated(final MockHttpSession session) {
-        return session.getAttribute(
+    private boolean authenticated(final MockHttpSession session) {
+        return storedAttribute(
+                        sessionRepository,
+                        session,
                         HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY)
                 != null;
     }

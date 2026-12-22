@@ -64,7 +64,7 @@ class LocalUserCommandServiceIntegrationTest {
         assertThat(summary.roles()).containsExactly(Role.ROLE_ADMIN);
 
         User stored = userRepository.findByUsername("cli-admin").orElseThrow();
-        assertThat(stored.getPassword()).isNotEqualTo(PASSWORD).startsWith("{bcrypt}");
+        assertThat(stored.getPassword()).isNotEqualTo(PASSWORD).startsWith("{argon2}$argon2id$");
         assertThat(passwordEncoder.matches(PASSWORD, stored.getPassword())).isTrue();
         assertThat(stored.getEmailAddress()).isEqualTo("admin@example.com");
         assertThat(stored.getFirstName()).isEqualTo("Ada");

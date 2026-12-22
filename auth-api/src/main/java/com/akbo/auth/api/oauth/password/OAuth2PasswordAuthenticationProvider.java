@@ -1,7 +1,11 @@
 package com.akbo.auth.api.oauth.password;
 
 import com.akbo.auth.api.oauth.AccountNameClaim;
+import com.akbo.auth.api.oauth.ClientAudiences;
+import com.akbo.auth.api.oauth.ClientSubjects;
 import com.akbo.auth.api.security.mfa.MfaCodeVerifier;
+import com.akbo.auth.dao.entity.User;
+import com.akbo.auth.dao.repository.UserRepository;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.InternalAuthenticationServiceException;
@@ -50,6 +54,7 @@ public class OAuth2PasswordAuthenticationProvider implements AuthenticationProvi
     private final JwtEncoder jwtEncoder;
     private final AuthorizationServerSettings authorizationServerSettings;
     private final MfaCodeVerifier mfaCodeVerifier;
+    private final UserRepository userRepository;
 
     public OAuth2PasswordAuthenticationProvider(
             AuthenticationManager authenticationManager,
@@ -57,8 +62,10 @@ public class OAuth2PasswordAuthenticationProvider implements AuthenticationProvi
             RegisteredClientRepository registeredClientRepository,
             JwtEncoder jwtEncoder,
             AuthorizationServerSettings authorizationServerSettings,
-            MfaCodeVerifier mfaCodeVerifier) {
+            MfaCodeVerifier mfaCodeVerifier,
+            UserRepository userRepository) {
         this.mfaCodeVerifier = mfaCodeVerifier;
+        this.userRepository = userRepository;
         this.authenticationManager = authenticationManager;
         this.authorizationService = authorizationService;
         this.registeredClientRepository = registeredClientRepository;
@@ -131,17 +138,22 @@ public class OAuth2PasswordAuthenticationProvider implements AuthenticationProvi
                         .toList();
         AuthorizationServerSettings as = this.authorizationServerSettings;
         String issuer = as != null ? as.getIssuer() : null;
+        // The client's subject type decides sub; the username is always preferred_username
+        String subject =
+                ClientSubjects.subject(
+                        registeredClient, userAuth.getName(), () -> accountSubject(userAuth));
 
         JwtClaimsSet claims =
                 JwtClaimsSet.builder()
                         .issuer(issuer)
-                        .subject(userAuth.getName())
-                        .audience(Collections.singletonList(registeredClient.getClientId()))
+                        .subject(subject)
+                        .audience(ClientAudiences.of(registeredClient))
                         .issuedAt(issuedAt)
                         .expiresAt(expiresAt)
                         .claim(OAuth2ParameterNames.SCOPE, scopeValue)
                         .claim("client_id", registeredClient.getClientId())
                         .claim("roles", roles)
+                        .claim(ClientSubjects.PREFERRED_USERNAME, userAuth.getName())
                         // The principal is the account just loaded from the database
                         .claim(
                                 AccountNameClaim.CLAIM,
@@ -233,6 +245,19 @@ public class OAuth2PasswordAuthenticationProvider implements AuthenticationProvi
                             "The two-factor authentication code is not valid",
                             null));
         }
+    }
+
+    /** The opaque subject of the account just authenticated. */
+    private String accountSubject(final Authentication userAuth) {
+        if (userAuth.getPrincipal() instanceof User account && account.getSubject() != null) {
+            return account.getSubject();
+        }
+        return userRepository
+                .findSubjectByUsername(userAuth.getName())
+                .orElseThrow(
+                        () ->
+                                new OAuth2AuthenticationException(
+                                        new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT)));
     }
 
     @Override

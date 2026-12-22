@@ -1,7 +1,7 @@
 package com.akbo.auth.api.config;
 
 import static org.springframework.security.config.Customizer.withDefaults;
-import static org.springframework.security.crypto.factory.PasswordEncoderFactories.createDelegatingPasswordEncoder;
+import com.akbo.auth.api.oauth.AccountJwtAuthenticationConverter;
 import com.akbo.auth.api.oauth.AccountNameClaim;
 import com.akbo.auth.api.security.mfa.MfaCodeVerifier;
 import com.akbo.auth.api.security.mfa.MfaEnforcingAuthenticationProvider;
@@ -10,7 +10,10 @@ import com.akbo.auth.api.security.mfa.MfaLoginFilter;
 import com.akbo.auth.api.security.mfa.MfaSocialLoginSuccessHandler;
 import com.akbo.auth.api.service.UserService;
 import com.akbo.auth.api.service.impl.FederatedIdentityOAuth2UserService;
+import com.akbo.auth.dao.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
+import org.springframework.boot.actuate.health.HealthEndpoint;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -32,8 +35,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.session.SessionRegistry;
-import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsPasswordService;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -58,11 +61,7 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
-import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
-import org.springframework.web.cors.CorsConfiguration;
-import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.time.Clock;
 import java.util.ArrayList;
@@ -90,7 +89,9 @@ public class BasicAuthWebSecurityConfiguration {
     @Bean
     @Order(Ordered.HIGHEST_PRECEDENCE + 1)
     public SecurityFilterChain apiFilterChain(
-            final HttpSecurity http, final RegisteredClientRepository registeredClientRepository)
+            final HttpSecurity http,
+            final RegisteredClientRepository registeredClientRepository,
+            final AccountJwtAuthenticationConverter accountJwtAuthenticationConverter)
             throws Exception {
         http.securityMatcher("/admin/**", "/user/**")
                 .authorizeHttpRequests(
@@ -108,7 +109,7 @@ public class BasicAuthWebSecurityConfiguration {
                                 oauth2.jwt(
                                         jwt ->
                                                 jwt.jwtAuthenticationConverter(
-                                                        jwtAuthenticationConverter())));
+                                                        accountJwtAuthenticationConverter)));
         return http.build();
     }
 
@@ -136,7 +137,10 @@ public class BasicAuthWebSecurityConfiguration {
             UserService userService,
             SessionRegistry sessionRegistry,
             MfaCodeVerifier mfaCodeVerifier,
-            Clock clock)
+            Clock clock,
+            PasswordEncoder passwordEncoder,
+            UserDetailsPasswordService passwordUpgrades,
+            AccountJwtAuthenticationConverter accountJwtAuthenticationConverter)
             throws Exception {
         // Form login and HTTP Basic authenticate through the chain's own manager (which also
         // carries the JWT resource-server provider), so register the user lookup on the chain. The
@@ -145,9 +149,13 @@ public class BasicAuthWebSecurityConfiguration {
         // Basic is refused.
         UserDetailsService accounts =
                 username -> toPrincipal(userService.loadUserByUsername(username));
-        DaoAuthenticationProvider passwordProvider =
-                new DaoAuthenticationProvider(passwordEncoder());
+        DaoAuthenticationProvider passwordProvider = new DaoAuthenticationProvider(passwordEncoder);
         passwordProvider.setUserDetailsService(accounts);
+        // A right password whose stored hash is outdated is re-encoded with the configured
+        // algorithm; the principal stays the plain user type
+        passwordProvider.setUserDetailsPasswordService(
+                (user, newPassword) ->
+                        toPrincipal(passwordUpgrades.updatePassword(user, newPassword)));
         http.authenticationProvider(
                 new MfaEnforcingAuthenticationProvider(passwordProvider, mfaCodeVerifier));
 
@@ -170,6 +178,11 @@ public class BasicAuthWebSecurityConfiguration {
                         requests ->
                                 requests.requestMatchers("/public/**", "/login/**", "/oauth2/**")
                                         .permitAll()
+                                        // Health and its probe groups: status only, unless ADMIN
+                                        .requestMatchers(EndpointRequest.to(HealthEndpoint.class))
+                                        .permitAll()
+                                        .requestMatchers(EndpointRequest.toAnyEndpoint())
+                                        .hasRole("ADMIN")
                                         .anyRequest()
                                         .authenticated())
                 .securityContext(
@@ -198,7 +211,8 @@ public class BasicAuthWebSecurityConfiguration {
                                                         "/login?error"))))
                 // The second step of the hosted login, after the CSRF filter
                 .addFilterBefore(mfaLoginFilter, UsernamePasswordAuthenticationFilter.class)
-                // Track login sessions per account so a password change can end them
+                // Track login sessions per account (in the shared session store, see
+                // SessionConfiguration) so a password change can end them on every replica
                 .sessionManagement(
                         session ->
                                 session.maximumSessions(-1)
@@ -209,7 +223,7 @@ public class BasicAuthWebSecurityConfiguration {
                                 oauth2.jwt(
                                         jwt ->
                                                 jwt.jwtAuthenticationConverter(
-                                                        jwtAuthenticationConverter())));
+                                                        accountJwtAuthenticationConverter)));
 
         if (socialLoginProperties.isEnabled()) {
             try {
@@ -219,9 +233,14 @@ public class BasicAuthWebSecurityConfiguration {
                 http.oauth2Login(
                         oauth2 ->
                                 oauth2.userInfoEndpoint(
+                                                // OAuth 2.0 and OpenID Connect providers alike
+                                                // reach local accounts
                                                 userInfo ->
                                                         userInfo.userService(
-                                                                federatedIdentityOAuth2UserService))
+                                                                        federatedIdentityOAuth2UserService)
+                                                                .oidcUserService(
+                                                                        federatedIdentityOAuth2UserService
+                                                                                ::loadOidcUser))
                                         .successHandler(
                                                 new MfaSocialLoginSuccessHandler(
                                                         mfaCodeVerifier,
@@ -237,25 +256,6 @@ public class BasicAuthWebSecurityConfiguration {
         }
 
         return http.build();
-    }
-
-    /**
-     * Login sessions (form and social login) by account. In memory, like the sessions themselves;
-     * {@link HttpSessionEventPublisher} removes a session once the container destroys it.
-     */
-    @Bean
-    public SessionRegistry sessionRegistry() {
-        return new SessionRegistryImpl();
-    }
-
-    @Bean
-    public HttpSessionEventPublisher httpSessionEventPublisher() {
-        return new HttpSessionEventPublisher();
-    }
-
-    @Bean
-    public PasswordEncoder passwordEncoder() {
-        return createDelegatingPasswordEncoder();
     }
 
     @Bean
@@ -279,12 +279,33 @@ public class BasicAuthWebSecurityConfiguration {
         return jwtAuthenticationConverter;
     }
 
+    /**
+     * Names a bearer-token caller after its account's current username, finding the account by its
+     * immutable subject when the token carries an opaque one, with the authorities of {@link
+     * #jwtAuthenticationConverter()}.
+     */
     @Bean
-    public AuthenticationManager authenticationManager(HttpSecurity http, UserService userService)
+    public AccountJwtAuthenticationConverter accountJwtAuthenticationConverter(
+            final UserRepository userRepository) {
+        return new AccountJwtAuthenticationConverter(jwtAuthenticationConverter(), userRepository);
+    }
+
+    /**
+     * Manager of the password grant. Like the hosted login, it re-encodes an outdated password hash
+     * after a successful sign-in.
+     */
+    @Bean
+    public AuthenticationManager authenticationManager(
+            HttpSecurity http,
+            UserService userService,
+            PasswordEncoder passwordEncoder,
+            UserDetailsPasswordService passwordUpgrades)
             throws Exception {
         AuthenticationManagerBuilder builder =
                 http.getSharedObject(AuthenticationManagerBuilder.class);
-        builder.userDetailsService(userService).passwordEncoder(passwordEncoder());
+        builder.userDetailsService(userService)
+                .passwordEncoder(passwordEncoder)
+                .userDetailsPasswordManager(passwordUpgrades);
         return builder.build();
     }
 
@@ -360,16 +381,5 @@ public class BasicAuthWebSecurityConfiguration {
                     new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT));
         }
         return account;
-    }
-
-    @Bean
-    public CorsConfigurationSource corsConfigurationSource() {
-        CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of("*"));
-        configuration.setAllowedMethods(List.of("*"));
-        configuration.setAllowedHeaders(List.of("*"));
-        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-        source.registerCorsConfiguration("/**", configuration);
-        return source;
     }
 }
