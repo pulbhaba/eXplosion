@@ -1,11 +1,13 @@
 package com.akbo.auth.api.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.akbo.auth.api.config.ConfiguredClientProvisionerTest.FakeRepository;
 import com.akbo.auth.api.oauth.ClientAudiences;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.env.PropertiesPropertySourceLoader;
+import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.MutablePropertySources;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.env.StandardEnvironment;
@@ -36,7 +38,7 @@ class AlbedoProfileTest {
 
     @Test
     void albedoProfile_reproducesTheFormerlyHardWiredClients() throws IOException {
-        StandardEnvironment environment = environment(true, Map.of());
+        StandardEnvironment environment = environment(true, true, Map.of());
 
         FakeRepository repository = provision(environment);
 
@@ -88,7 +90,7 @@ class AlbedoProfileTest {
         env.put("APP_AUTH_REFRESH_TOKEN_TTL", "PT2H");
         env.put("APP_AUTH_MFA_ISSUER", "Albedo Staging");
 
-        StandardEnvironment environment = environment(true, env);
+        StandardEnvironment environment = environment(true, false, env);
         FakeRepository repository = provision(environment);
 
         assertSameRegistration(
@@ -124,8 +126,33 @@ class AlbedoProfileTest {
     }
 
     @Test
+    void albedoProfile_withoutDevAndWithoutSecret_failsStartup() throws IOException {
+        StandardEnvironment environment = environment(true, false, Map.of());
+
+        assertThatThrownBy(() -> provision(environment))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("app.auth.clients[0]")
+                .hasMessageContaining("a confidential client requires a secret");
+    }
+
+    @Test
+    void albedoProfile_withDev_usesTheDevelopmentSecret_andTheVariableWins() throws IOException {
+        String devHash =
+                provision(environment(true, true, Map.of()))
+                        .findByClientId("albedo-client")
+                        .getClientSecret();
+        assertThat(passwordEncoder.matches("albedo-secret", devHash)).isTrue();
+
+        String envHash =
+                provision(environment(true, true, Map.of("APP_AUTH_CLIENT_SECRET", "from-env")))
+                        .findByClientId("albedo-client")
+                        .getClientSecret();
+        assertThat(passwordEncoder.matches("from-env", envHash)).isTrue();
+    }
+
+    @Test
     void albedoProfile_setsTheAlbedoBranding() throws IOException {
-        StandardEnvironment environment = environment(true, Map.of());
+        StandardEnvironment environment = environment(true, false, Map.of());
 
         assertThat(environment.getProperty("app.auth.mfa.issuer")).isEqualTo("Albedo");
         assertThat(environment.getProperty("notification.email.subject"))
@@ -137,7 +164,7 @@ class AlbedoProfileTest {
 
     @Test
     void withoutAlbedoProfile_noClientAndNeutralBranding() throws IOException {
-        StandardEnvironment environment = environment(false, Map.of());
+        StandardEnvironment environment = environment(false, false, Map.of());
 
         assertThat(bind(environment).getClients()).isEmpty();
         assertThat(provision(environment).saves).isZero();
@@ -163,7 +190,8 @@ class AlbedoProfileTest {
 
     /** application.properties, then the albedo profile on top, then the given environment. */
     private static StandardEnvironment environment(
-            final boolean albedo, final Map<String, Object> env) throws IOException {
+            final boolean albedo, final boolean dev, final Map<String, Object> env)
+            throws IOException {
         StandardEnvironment environment = new StandardEnvironment();
         MutablePropertySources sources = environment.getPropertySources();
         sources.remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
@@ -173,6 +201,15 @@ class AlbedoProfileTest {
                         StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME, env));
         if (albedo) {
             sources.addLast(load("application-albedo.properties"));
+        }
+        if (dev) {
+            // Profile order dev,albedo: albedo takes precedence over dev
+            sources.addLast(
+                    new YamlPropertySourceLoader()
+                            .load(
+                                    "application-dev.yaml",
+                                    new ClassPathResource("application-dev.yaml"))
+                            .get(0));
         }
         sources.addLast(load("application.properties"));
         return environment;

@@ -81,6 +81,11 @@ class FlywayMigrationMySqlIntegrationTest {
     private static final MySQLContainer<?> MYSQL =
             new MySQLContainer<>("mysql:8.0").withUsername("root").withPassword("test");
 
+    // The albedo profile outside dev has no development secret: the deployment supplies one
+    private static final String[] ALBEDO_ARGS = {
+        "--spring.profiles.active=albedo", "--app.auth.client-secret=migration-test-secret"
+    };
+
     static boolean dockerAvailableOrCi() {
         return "true".equalsIgnoreCase(System.getenv("CI"))
                 || DockerClientFactory.instance().isDockerAvailable();
@@ -90,8 +95,7 @@ class FlywayMigrationMySqlIntegrationTest {
     void emptyDatabase_runsEveryMigrationAndPassesValidation() {
         final String database = createDatabase("fresh");
 
-        try (ConfigurableApplicationContext context =
-                startService(database, "--spring.profiles.active=albedo")) {
+        try (ConfigurableApplicationContext context = startService(database, ALBEDO_ARGS)) {
             assertThat(context.isRunning()).isTrue();
         }
 
@@ -113,8 +117,7 @@ class FlywayMigrationMySqlIntegrationTest {
                         "albedo-mobile=albedo-mobile");
 
         // A restart with unchanged configuration leaves the stored clients as they are
-        try (ConfigurableApplicationContext context =
-                startService(database, "--spring.profiles.active=albedo")) {
+        try (ConfigurableApplicationContext context = startService(database, ALBEDO_ARGS)) {
             assertThat(context.isRunning()).isTrue();
         }
         assertThat(jdbc.queryForList(clientsQuery)).isEqualTo(clients);

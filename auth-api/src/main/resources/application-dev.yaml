@@ -15,6 +15,10 @@ app:
     issuer: http://localhost:8080
     # OAuth clients come from the albedo profile (SPRING_PROFILES_ACTIVE=dev,albedo) or from
     # app.auth.clients[<i>].* entries of your own.
+    albedo:
+      # Local development fallback for the albedo profile's web client secret when
+      # APP_AUTH_CLIENT_SECRET is unset. Only this profile sets it.
+      dev-client-secret: albedo-secret
     access-token-ttl: PT1H
     refresh-token-ttl: PT12H
     jwt:

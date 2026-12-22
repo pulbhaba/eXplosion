@@ -314,7 +314,10 @@ MFA issuer `Albedo`, the password-reset subject `Albedo Auth Password Reset`, an
 environment variables keep their meaning under it:
 
 - `app.auth.client-id` (env: `APP_AUTH_CLIENT_ID`, default: `albedo-client`)
-- `app.auth.client-secret` (env: `APP_AUTH_CLIENT_SECRET`, default: `albedo-secret`, local development only)
+- `app.auth.client-secret` (env: `APP_AUTH_CLIENT_SECRET`): required. Only the `dev` profile falls back to the
+  development secret `albedo-secret` (`app.auth.albedo.dev-client-secret`); without the variable and outside `dev`,
+  startup fails with "a confidential client requires a secret", so a stored secret is never replaced by the
+  public development one.
 - `app.auth.client-scopes` (env: `APP_AUTH_CLIENT_SCOPES`, default: `openid,profile,read,write`)
 - `app.auth.client-redirect-uri` (env: `APP_AUTH_CLIENT_REDIRECT_URI`, default:
   `http://127.0.0.1:8080/login/oauth2/code/albedo-client`)
