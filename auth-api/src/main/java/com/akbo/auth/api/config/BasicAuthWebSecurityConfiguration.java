@@ -11,6 +11,8 @@ import com.akbo.auth.api.security.mfa.MfaSocialLoginSuccessHandler;
 import com.akbo.auth.api.service.UserService;
 import com.akbo.auth.api.service.impl.FederatedIdentityOAuth2UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
+import org.springframework.boot.actuate.health.HealthEndpoint;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -167,6 +169,11 @@ public class BasicAuthWebSecurityConfiguration {
                         requests ->
                                 requests.requestMatchers("/public/**", "/login/**", "/oauth2/**")
                                         .permitAll()
+                                        // Health and its probe groups: status only, unless ADMIN
+                                        .requestMatchers(EndpointRequest.to(HealthEndpoint.class))
+                                        .permitAll()
+                                        .requestMatchers(EndpointRequest.toAnyEndpoint())
+                                        .hasRole("ADMIN")
                                         .anyRequest()
                                         .authenticated())
                 .securityContext(
