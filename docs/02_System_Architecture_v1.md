@@ -247,9 +247,11 @@ flowchart LR
             authz["oauth2_authorization"]
             consent["oauth2_authorization_consent"]
         end
+        subgraph springSession["Spring Session (JDBC, schema by Flyway migrations)"]
+            sessions["SPRING_SESSION, SPRING_SESSION_ATTRIBUTES<br/>(hosted-login sessions)"]
+        end
     end
     subgraph memory["In memory, per instance"]
-        sessions["Session registry<br/>(form and social login sessions)"]
         rate["Rate-limit windows"]
     end
     users --- userRoles --- roles
@@ -263,7 +265,7 @@ flowchart LR
 | `revoked_jwt_tokens` | `jti` and expiry of access tokens revoked by `POST /user/logout` | Expired rows are pruned on the next logout |
 | `oauth2_authorization` | Issued codes, access and refresh tokens per authorization | Logout removes the refresh token's authorization; `PUT /user/me/password` and a reset through `POST /public/change-password/` delete all of the account's authorizations in the transaction that saves the password |
 | `oauth2_registered_client` | The configured clients (`albedo-client`, `albedo-mobile` and `albedo-cli` with the `albedo` profile) | Created or updated from `app.auth.clients` at startup |
-| Session registry | Login sessions by account | `PUT /user/me/password` and a reset through `POST /public/change-password/` expire them, so a stale session cannot authorise a new code |
+| `SPRING_SESSION`, `SPRING_SESSION_ATTRIBUTES` | Hosted-login HTTP sessions (form, MFA step and social login), indexed by account | Shared by all replicas (see `14_Operations_v1.md`, "Login sessions"). `PUT /user/me/password` and a reset through `POST /public/change-password/` expire them, so a stale session cannot authorise a new code |
 
 ### How other Albedo services use auth
 

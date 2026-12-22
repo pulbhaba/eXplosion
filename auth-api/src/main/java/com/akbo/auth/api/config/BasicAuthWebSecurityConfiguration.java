@@ -35,7 +35,6 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.session.SessionRegistry;
-import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsPasswordService;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -62,7 +61,6 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
-import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 
 import java.time.Clock;
@@ -213,7 +211,8 @@ public class BasicAuthWebSecurityConfiguration {
                                                         "/login?error"))))
                 // The second step of the hosted login, after the CSRF filter
                 .addFilterBefore(mfaLoginFilter, UsernamePasswordAuthenticationFilter.class)
-                // Track login sessions per account so a password change can end them
+                // Track login sessions per account (in the shared session store, see
+                // SessionConfiguration) so a password change can end them on every replica
                 .sessionManagement(
                         session ->
                                 session.maximumSessions(-1)
@@ -252,20 +251,6 @@ public class BasicAuthWebSecurityConfiguration {
         }
 
         return http.build();
-    }
-
-    /**
-     * Login sessions (form and social login) by account. In memory, like the sessions themselves;
-     * {@link HttpSessionEventPublisher} removes a session once the container destroys it.
-     */
-    @Bean
-    public SessionRegistry sessionRegistry() {
-        return new SessionRegistryImpl();
-    }
-
-    @Bean
-    public HttpSessionEventPublisher httpSessionEventPublisher() {
-        return new HttpSessionEventPublisher();
     }
 
     @Bean

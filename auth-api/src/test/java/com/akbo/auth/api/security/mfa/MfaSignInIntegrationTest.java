@@ -1,5 +1,9 @@
 package com.akbo.auth.api.security.mfa;
 
+import static com.akbo.auth.api.support.MockMvcSessionSupport.isLoginSessionOf;
+import static com.akbo.auth.api.support.MockMvcSessionSupport.setStoredAttribute;
+import static com.akbo.auth.api.support.MockMvcSessionSupport.storedAttribute;
+import static com.akbo.auth.api.support.MockMvcSessionSupport.storedId;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.emptyOrNullString;
@@ -33,6 +37,7 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.session.jdbc.JdbcIndexedSessionRepository;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.convention.TestBean;
@@ -76,6 +81,7 @@ class MfaSignInIntegrationTest {
     @Autowired UserRepository userRepository;
     @Autowired MfaService mfaService;
     @Autowired SessionRegistry sessionRegistry;
+    @Autowired JdbcIndexedSessionRepository sessionRepository;
     @Autowired ObjectMapper objectMapper;
 
     /** Stopped application clock, so the TOTP step cannot move while a test runs. */
@@ -230,7 +236,7 @@ class MfaSignInIntegrationTest {
         assertThat(result.getResponse().getRedirectedUrl(), is("/login/mfa"));
         assertThat(authenticated(session), is(false));
         assertThat(pending(session), notNullValue());
-        assertThat(sessionRegistry.getSessionInformation(session.getId()), nullValue());
+        assertThat(isLoginSessionOf(sessionRegistry, session, mfa.username()), is(false));
         // Neither a protected page nor the authorization endpoint accepts the session
         mockMvc.perform(get("/protected-page").session(session).accept(MediaType.TEXT_HTML))
                 .andExpect(status().is3xxRedirection())
@@ -310,7 +316,9 @@ class MfaSignInIntegrationTest {
         MockHttpSession session = new MockHttpSession();
         formLogin(session, mfa.username(), PASSWORD);
         PendingMfaLogin current = pending(session);
-        session.setAttribute(
+        setStoredAttribute(
+                sessionRepository,
+                session,
                 PendingMfaLogin.SESSION_ATTRIBUTE,
                 new PendingMfaLogin(
                         current.username(),
@@ -402,16 +410,16 @@ class MfaSignInIntegrationTest {
         assertThat(
                 formLogin(session, mfa.username(), PASSWORD).getResponse().getRedirectedUrl(),
                 is("/login/mfa"));
-        String pendingSessionId = session.getId();
+        String pendingSessionId = storedId(session);
 
         MvcResult result = submitCode(session, mfa.nextCode()).andReturn();
 
         String saved = result.getResponse().getRedirectedUrl();
         assertThat(saved, startsWith("http://localhost/oauth2/authorize?"));
-        assertThat(session.getId(), not(is(pendingSessionId)));
+        assertThat(storedId(session), not(is(pendingSessionId)));
         assertThat(authenticated(session), is(true));
         assertThat(pending(session), nullValue());
-        assertThat(sessionRegistry.getSessionInformation(session.getId()), notNullValue());
+        assertThat(isLoginSessionOf(sessionRegistry, session, mfa.username()), is(true));
         assertThat(failedAttempts(mfa.username()), is(0));
 
         MvcResult authorized =
@@ -551,12 +559,14 @@ class MfaSignInIntegrationTest {
                         .param("code", code));
     }
 
-    private static PendingMfaLogin pending(MockHttpSession session) {
-        return (PendingMfaLogin) session.getAttribute(PendingMfaLogin.SESSION_ATTRIBUTE);
+    private PendingMfaLogin pending(MockHttpSession session) {
+        return storedAttribute(sessionRepository, session, PendingMfaLogin.SESSION_ATTRIBUTE);
     }
 
-    private static boolean authenticated(MockHttpSession session) {
-        return session.getAttribute(
+    private boolean authenticated(MockHttpSession session) {
+        return storedAttribute(
+                        sessionRepository,
+                        session,
                         HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY)
                 != null;
     }

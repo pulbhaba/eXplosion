@@ -92,6 +92,66 @@ with a long random password, used for nothing else, and reachable only from the 
 Useful alerts: a rise of `rate(auth_logins_total{result="failure"}[5m])` or of `result="locked"`
 (password guessing), `auth_mfa_verifications_total{result="failure"}`, and readiness failing.
 
+## Login sessions
+
+The hosted login (the `/login` form, the MFA code form, social login and the
+`/oauth2/authorize` request they resume) uses an HTTP session. Spring Session JDBC stores these
+sessions in the auth database instead of the memory of one instance, so a request may land on any
+replica in the middle of a login, and no sticky sessions are needed. The JSON API under `/admin/**`
+and `/user/**` and the token endpoint are stateless and never create a session.
+
+Storage:
+
+- Tables `SPRING_SESSION` (one row per session: id, creation and last-access time, idle timeout,
+  expiry time, the signed-in account in `PRINCIPAL_NAME`) and `SPRING_SESSION_ATTRIBUTES` (one row
+  per attribute, Java-serialized). Flyway creates both (`V6__spring_session.sql`); the application
+  never creates or changes them (`spring.session.jdbc.initialize-schema=never`).
+- A session holds the signed-in security context, the saved authorization request, the CSRF token
+  of the login forms, a pending MFA sign-in, the social-login authorization request and the last
+  login error. It never holds a password or password hash: a pending MFA sign-in keeps only a
+  SHA-256 fingerprint of the stored hash, and a social login keeps the account name, roles and the
+  provider's profile attributes.
+- An attribute that cannot be read back (written by a release whose classes differ, for example
+  during a rolling upgrade across a Spring Security upgrade) is treated as absent: that user signs
+  in again instead of getting an error.
+- Sessions held in memory by a release before this one are not migrated: after the upgrade, users
+  who were in the middle of a hosted login sign in again. Issued tokens are not affected.
+
+Settings (see [`15_Configuration_and_Deployment_Reference_v1.md`](15_Configuration_and_Deployment_Reference_v1.md#other-settings)):
+
+| Setting | Environment variable | Default |
+| --- | --- | --- |
+| `server.servlet.session.timeout` | `APP_AUTH_SESSION_TIMEOUT` | `30m` of inactivity |
+| `server.servlet.session.cookie.name` | `APP_AUTH_SESSION_COOKIE_NAME` | `SESSION` |
+| `server.servlet.session.cookie.secure` | `APP_AUTH_SESSION_COOKIE_SECURE` | empty: Secure when the request is HTTPS |
+| `server.servlet.session.cookie.same-site` | `APP_AUTH_SESSION_COOKIE_SAME_SITE` | `lax` |
+| `spring.session.jdbc.cleanup-cron` | `APP_AUTH_SESSION_CLEANUP_CRON` | `0 * * * * *` (every minute) |
+
+The cookie is always `HttpOnly`. Behind a TLS-terminating proxy that is trusted
+(`APP_AUTH_TRUSTED_PROXIES`) and sends `X-Forwarded-Proto: https`, the cookie is already `Secure`;
+set `APP_AUTH_SESSION_COOKIE_SECURE=true` when the service is reachable over HTTPS only. Keep
+`SameSite=Lax`: the social-login callback is a cross-site top-level redirect, which `Strict` would
+send without the cookie. `None` requires `Secure`.
+
+Cleanup: each instance deletes the expired sessions on the cleanup schedule (one indexed
+`DELETE` on `EXPIRY_TIME`). Several replicas doing it at once is harmless. To run it on one
+instance only, set `APP_AUTH_SESSION_CLEANUP_CRON=-` on the others. A session past its timeout is
+refused even before the cleanup removes it.
+
+Multiple replicas:
+
+- All replicas must use the same database and the same session settings. No load-balancer
+  affinity is needed.
+- A password change or reset, an MFA change and an admin credential change end the account's login
+  sessions by marking them expired in the store (found through `PRINCIPAL_NAME`). The next request
+  on such a session is signed out and sent to the login page by whichever replica receives it, before
+  it can obtain a new authorization code.
+- `prompt=login`, `max_age=0`, logout and RP-initiated logout delete the session from the store.
+- Each request with a session reads it from the database (and the expiry check reads it again), and
+  a request that changes the session writes it back; size the connection pool for that.
+- Back up the session tables with the rest of the database, or leave them out: restoring without
+  them only signs users out of the hosted login.
+
 ## Backup and restore
 
 Back up these four items together. Without the database nothing survives; without the keys the
@@ -99,7 +159,7 @@ restored data is only partly usable.
 
 | Item | Where it is | What losing it breaks |
 | --- | --- | --- |
-| Auth database | MySQL schema configured by `spring.datasource.url` (`auth` by default). Accounts, roles, password hashes, MFA secrets (encrypted) and recovery codes (hashed), stored OAuth2 authorizations and consents, registered clients, revoked token ids, password-reset requests, audit tables and `flyway_schema_history`. | Everything. |
+| Auth database | MySQL schema configured by `spring.datasource.url` (`auth` by default). Accounts, roles, password hashes, MFA secrets (encrypted) and recovery codes (hashed), stored OAuth2 authorizations and consents, registered clients, login sessions, revoked token ids, password-reset requests, audit tables and `flyway_schema_history`. | Everything. |
 | JWT signing key | `AUTH_JWT_RSA_PRIVATE_KEY` or the file in `AUTH_JWT_RSA_PRIVATE_KEY_FILE`; with `generate-if-missing` (dev only) the file in `AUTH_JWT_GENERATED_KEY_FILE` (`./data/jwt-signing-key.pem`). | A new key gets a new `kid`, so every issued access token stops verifying at resource servers and users sign in again. Recoverable, but disruptive. |
 | MFA encryption key | `APP_AUTH_MFA_ENCRYPTION_KEY`. | The stored authenticator secrets cannot be decrypted, so every account with MFA can no longer pass the second step. Only an admin MFA reset (or recovery codes) gets them back in. Not recoverable. |
 | Reset-token secret | `ENCRYPT_SECRET` and `ENCRYPT_SALT` (`spring.security.client.secret` / `.salt`). | Open password-reset links stop working. They expire after `APP_AUTH_PASSWORD_RESET_TOKEN_TTL` (15 minutes) anyway, so the impact is small, but keep it with the rest so a restore behaves exactly like the original. |

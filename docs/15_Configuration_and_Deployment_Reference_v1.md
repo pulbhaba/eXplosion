@@ -308,6 +308,20 @@ Multi-factor authentication (TOTP):
 - `app.auth.mfa.issuer` (env: `APP_AUTH_MFA_ISSUER`, default: `eXplosion`, `Albedo` with the `albedo` profile): the name
   authenticator apps show next to the account.
 
+Login sessions (hosted login; see [`14_Operations_v1.md`](14_Operations_v1.md#login-sessions)):
+
+- Stored in the database by Spring Session JDBC (tables from `V6__spring_session.sql`), shared by all replicas.
+- `server.servlet.session.timeout` (env: `APP_AUTH_SESSION_TIMEOUT`, default: `30m`): idle time after which a
+  session ends.
+- `server.servlet.session.cookie.name` (env: `APP_AUTH_SESSION_COOKIE_NAME`, default: `SESSION`).
+- `server.servlet.session.cookie.secure` (env: `APP_AUTH_SESSION_COOKIE_SECURE`, default: empty, which marks the
+  cookie `Secure` exactly when the request is HTTPS, including `X-Forwarded-Proto: https` from a trusted proxy).
+- `server.servlet.session.cookie.same-site` (env: `APP_AUTH_SESSION_COOKIE_SAME_SITE`, default: `lax`; `strict`
+  breaks the social-login callback, `none` requires `Secure`). The cookie is always `HttpOnly`.
+- `spring.session.jdbc.cleanup-cron` (env: `APP_AUTH_SESSION_CLEANUP_CRON`, default: `0 * * * * *`): when expired
+  sessions are deleted; `-` disables it on that instance.
+- `spring.session.jdbc.initialize-schema=never`: Flyway owns the session tables.
+
 Notifications (Password Reset):
 
 - `notification.email.enabled` (default: `false`)

@@ -137,7 +137,7 @@ Request body `{"currentPassword": "...", "newPassword": "..."}`. Returns `204 No
     authorization-code and mobile PKCE) stop working;
   - every hosted-login session of the account (form or social login) is expired. The next request on such a
     session is logged out and redirected to `/login`, so it cannot obtain a new authorization code without the new
-    password. Sessions are tracked in memory per instance, like the sessions themselves.
+    password. The sessions are stored in the database and expired there, so this holds on every replica.
 - Access tokens already issued, including the one used for this call, stay valid until they expire
   (`app.auth.access-token-ttl`); the client should sign in again with the new password.
 
