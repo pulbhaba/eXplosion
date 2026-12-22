@@ -1,0 +1,417 @@
+# 15. Configuration and Deployment Reference
+
+This page is the full reference for configuring, running and deploying eXplosion. The
+[README](../README.md) has the short version.
+
+## Prerequisites
+
+- JDK 17. The Gradle toolchain targets Java 17 and does not download a JDK, so Gradle must find a JDK 17 installation
+  (for example through `JAVA_HOME` or a standard install location).
+- Gradle (wrapper included)
+- MySQL 8.x running locally with a database named `auth` and credentials configured (see Configuration)
+
+Quick MySQL setup (example):
+
+```
+CREATE DATABASE auth CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'root'@'%' IDENTIFIED BY 'test_pass';
+GRANT ALL PRIVILEGES ON auth.* TO 'root'@'%';
+FLUSH PRIVILEGES;
+```
+
+Adjust credentials as needed. In development, you can use any user; just ensure the `spring.datasource.*` properties
+match.
+
+## Build
+
+From the project root:
+
+```
+./gradlew clean build
+```
+
+This builds all subprojects and runs tests (if present). The main application lives in `auth-api`.
+
+## Run Locally
+
+From the project root, run the API app:
+
+```
+SPRING_PROFILES_ACTIVE=dev,albedo ./gradlew :auth-api:bootRun
+```
+
+The application starts by default on `http://localhost:8080`. The `albedo` profile registers the Albedo OAuth
+clients (see [OAuth clients](#oauth-clients)); without it no client is registered.
+
+This needs a local MySQL server with the `auth` database (see Prerequisites).
+
+### Run with Docker Compose
+
+The local Docker Compose stack lives in the
+[`albedo-infrastructure`](https://github.com/pulbhaba/albedo-infrastructure)
+repository, so this repository has no Compose file of its own. The stack runs
+MySQL, auth-api, novels-api, and the frontend. It builds auth-api from
+`auth-api/Dockerfile` in the sibling `backend/auth` checkout, so keep the
+workspace layout with `infrastructure/` and `backend/auth/` side by side.
+
+From the workspace root:
+
+```
+cd infrastructure
+cp .env.example .env
+docker compose up --build -d
+```
+
+- Environment variables: `.env.example` lists every setting with development
+  defaults, and the infrastructure README describes each one under
+  "Local development configuration". For auth-api these are
+  `SPRING_PROFILES_ACTIVE`, `SPRING_DATASOURCE_URL`,
+  `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `AUTH_HOST_PORT`,
+  `AUTH_ISSUER` (passed to auth as `APP_AUTH_ISSUER`), the `APP_AUTH_CLIENT_*`
+  web client settings, and the `APP_AUTH_MOBILE_*` and `APP_AUTH_CLI_*` PKCE client settings. They
+  map to the properties in [Configuration](#configuration).
+  `SPRING_PROFILES_ACTIVE` must include `albedo` (for example `dev,albedo`):
+  the Albedo clients and branding come from that profile, and the
+  `APP_AUTH_CLIENT_*`, `APP_AUTH_MOBILE_*` and `APP_AUTH_CLI_*` settings only
+  take effect with it.
+- Database initialization: the MySQL container creates the `auth` database on
+  its first start and keeps it in the `mysql-data` volume. auth-api waits for
+  the MySQL health check, then Flyway creates or upgrades its tables on startup
+  (see [Database migrations](#database-migrations)), and auth-api inserts the
+  roles and the OAuth2 clients when they are missing. No manual SQL is needed.
+  An existing `mysql-data` volume from a build before Flyway is baselined at
+  schema version 1 on the first start, then `V2` adds the pen name columns that
+  builds before #49 did not create. Back it up first; see
+  [Database migrations](#database-migrations).
+- Signing key: with the `dev` profile, auth-api generates a JWT signing key on
+  the first start at `/app/data/jwt-signing-key.pem` and keeps it in the
+  `auth-data` volume, so tokens stay valid when the container is recreated.
+  `docker compose down --volumes` deletes the database and the key.
+- To rebuild auth-api after changing code here, run
+  `docker compose up --build -d auth-api` from `infrastructure/`.
+
+Smoke check, with the default `AUTH_HOST_PORT=8080`:
+
+```
+docker compose ps
+curl -s http://localhost:8080/oauth2/jwks
+curl -s -u albedo-client:albedo-secret -d 'grant_type=client_credentials' -d 'scope=read' \
+  http://localhost:8080/oauth2/token
+```
+
+`docker compose ps` shows `albedo-mysql` as healthy and `auth-api` as running.
+The JWKS endpoint returns one RSA key, and the token request returns an
+`access_token`. Create an admin account with `local-user` as described in
+[Local user administration](16_API_and_Administration_Reference_v1.md#local-user-administration).
+
+On startup, roles from `auth-client`'s `Role` enum are inserted via a `CommandLineRunner` (`AuthApplication`).
+
+## Configuration
+
+Most configuration lives in `auth-api/src/main/resources/application.properties` (plus `application-dev.yaml` and
+the Albedo-specific `application-albedo.properties`). You can
+override properties via environment variables. Important properties:
+
+Database:
+
+- `spring.datasource.driver-class-name` (default: `com.mysql.cj.jdbc.Driver`)
+- `spring.datasource.url` (default: `jdbc:mysql://localhost:3306/auth`)
+- `spring.datasource.username` (default: `root`)
+- `spring.datasource.password` (default: `test_pass`)
+- `spring.jpa.hibernate.ddl-auto` (default: `validate`; Flyway owns the schema, see
+  [Database migrations](#database-migrations))
+- `spring.flyway.baseline-on-migrate` (default: `true`) and `spring.flyway.baseline-version` (default: `1`): adopt a
+  database created before Flyway as version 1
+
+OAuth2:
+
+- `app.auth.issuer` (env: `APP_AUTH_ISSUER`, default: `http://localhost:8080`)
+- `app.auth.access-token-ttl` (env: `APP_AUTH_ACCESS_TOKEN_TTL`, ISO-8601 duration, default: `PT1H`): access token
+  lifetime of clients that set none
+- `app.auth.refresh-token-ttl` (env: `APP_AUTH_REFRESH_TOKEN_TTL`, ISO-8601 duration, default: `PT12H`): refresh
+  token lifetime of clients that set none
+
+### OAuth clients
+
+Clients are configured as a list, `app.auth.clients[<i>].*` (in properties files, or as environment variables such
+as `APP_AUTH_CLIENTS_0_CLIENT_ID`). Nothing is configured by default, so a deployment without client configuration
+registers no client. Each entry has:
+
+| Key | Meaning |
+|-----|---------|
+| `client-id` | Required, unique. Also the registration id of a client created from configuration. |
+| `type` | `confidential` (default): authenticates with `client_secret_basic` or `client_secret_post`, refresh tokens are reused. `public`: no secret (`none`), refresh tokens rotate on every use. |
+| `secret` | Required for a confidential client, not allowed for a public one. Pass it from the environment; it is stored hashed. |
+| `grant-types` | Required, comma separated: `authorization_code`, `refresh_token`, `client_credentials`, `password`. Public clients may use only `authorization_code` and `refresh_token`. |
+| `redirect-uris` | Comma separated; required with `authorization_code`. A loopback IP literal (`http://127.0.0.1/...`, `http://[::1]/...`) matches any port (RFC 8252 section 7.3). |
+| `post-logout-redirect-uris` | Comma separated. |
+| `scopes` | Comma separated. |
+| `audiences` | Comma separated `aud` values of the client's access tokens. Empty: the client id alone. |
+| `require-pkce` | Default `true` for public clients (which cannot turn it off) and `false` for confidential ones. |
+| `require-consent` | Default `false`. |
+| `access-token-ttl`, `refresh-token-ttl` | Durations; default to the global `app.auth.access-token-ttl` and `app.auth.refresh-token-ttl`. |
+
+At startup every configured client is created when missing and updated in place when its registration differs from
+the configuration: it keeps its registration id, and its stored secret hash while the configured secret matches it.
+Registrations that are not configured are left in the database untouched. An invalid entry fails startup with a
+message naming it.
+
+```
+app.auth.clients[0].client-id=web
+app.auth.clients[0].type=confidential
+app.auth.clients[0].secret=${WEB_CLIENT_SECRET}
+app.auth.clients[0].grant-types=authorization_code,refresh_token
+app.auth.clients[0].redirect-uris=https://app.example.com/callback
+app.auth.clients[0].scopes=read,write
+app.auth.clients[0].audiences=api.example.com
+```
+
+### Albedo profile
+
+`application-albedo.properties` holds everything specific to Albedo. Activate it next to the environment profile,
+for example `SPRING_PROFILES_ACTIVE=dev,albedo` or `prod,albedo`. It configures the three Albedo clients below, the
+MFA issuer `Albedo`, the password-reset subject `Albedo Auth Password Reset`, and the Albedo banner. The existing
+environment variables keep their meaning under it:
+
+- `app.auth.client-id` (env: `APP_AUTH_CLIENT_ID`, default: `albedo-client`)
+- `app.auth.client-secret` (env: `APP_AUTH_CLIENT_SECRET`): required. Only the `dev` profile falls back to the
+  development secret `albedo-secret` (`app.auth.albedo.dev-client-secret`); without the variable and outside `dev`,
+  startup fails with "a confidential client requires a secret", so a stored secret is never replaced by the
+  public development one.
+- `app.auth.client-scopes` (env: `APP_AUTH_CLIENT_SCOPES`, default: `openid,profile,read,write`)
+- `app.auth.client-redirect-uri` (env: `APP_AUTH_CLIENT_REDIRECT_URI`, default:
+  `http://127.0.0.1:8080/login/oauth2/code/albedo-client`)
+- `app.auth.mobile.*` and `app.auth.cli.*` (env: `APP_AUTH_MOBILE_*`, `APP_AUTH_CLI_*`), described below.
+
+Each Albedo client's access tokens carry its own client id as `aud`, as before clients were configured. A key of the
+list can also be overridden directly, for example `APP_AUTH_CLIENTS_0_AUDIENCES` for the web client.
+
+Albedo web client (`albedo-client`): confidential, grants `client_credentials`, `password`, `refresh_token` and
+`authorization_code`, refresh tokens reused, no PKCE requirement, no consent screen.
+
+Albedo mobile (public PKCE) client (`albedo` profile):
+
+- A second client, `albedo-mobile`, is registered on startup. It is a public client (no secret) that
+  must use Authorization Code + PKCE (`S256`) and may use only the `authorization_code` and `refresh_token` grants.
+  It cannot use the password or client-credentials grants. The existing `albedo-client` is unchanged.
+- Users sign in on the hosted `/login` form (CSRF-protected, subject to account lockout and rate limiting) when
+  the app opens `/oauth2/authorize` in the system browser.
+- Refresh tokens rotate on every use; the old token stops working. A refresh token alone (plus the `client_id`)
+  refreshes or revokes (`POST /oauth2/revoke`) for this client, so the apps must keep it in secure storage.
+- Access tokens carry the same `roles` claim as the password grant. OIDC is not enabled, so request the `read`
+  and `write` scopes, not `openid`.
+- Signing out of an app (`POST /user/logout`) revokes its tokens but cannot end the browser's hosted login session:
+  it is a bearer-token API call, and the session lives in a cookie of the browser the app opened (Android Custom Tabs
+  share it with the user's browser). The next authorization request would sign the same user in silently. After a
+  sign-out, or to switch accounts, the app adds `prompt=login` to the authorization request (see
+  [Authorization request parameters](16_API_and_Administration_Reference_v1.md#authorization-request-parameters)).
+- `app.auth.mobile.client-id` (env: `APP_AUTH_MOBILE_CLIENT_ID`, default: `albedo-mobile`)
+- `app.auth.mobile.redirect-uris` (env: `APP_AUTH_MOBILE_REDIRECT_URIS`, comma separated, default:
+  `org.akbo.albedo.novels:/oauth2redirect`)
+- `app.auth.mobile.scopes` (env: `APP_AUTH_MOBILE_SCOPES`, default: `read,write`)
+- Changed values are applied to the stored registration on the next start.
+- `POST /login` and `POST /login/mfa` are each rate limited per client IP like the public endpoints below.
+
+Albedo command-line (public PKCE) client (`albedo` profile):
+
+- A third client, `albedo-cli`, is registered on startup, for the `albedo-cli` command-line tool. It
+  has the same settings as `albedo-mobile`: public (no secret), Authorization Code + PKCE (`S256`) required,
+  `authorization_code` and `refresh_token` grants only, rotating refresh tokens, no consent screen, and the shared
+  token lifetimes.
+- The tool opens `/oauth2/authorize` in the browser and receives the code on a loopback redirect,
+  `http://127.0.0.1:<port>/callback`, on a port it picks at run time. For a registered loopback IP literal
+  (`127.0.0.1` or `[::1]`) the port of the requested redirect URI is ignored (RFC 8252 section 7.3), so the one
+  registered URI `http://127.0.0.1/callback` covers every port. Scheme, host, path and query must still match:
+  `localhost`, other addresses, `https` and other paths are rejected. `prompt=login` and `prompt=none` work with
+  these redirect URIs too.
+- The code exchange, refresh and `POST /oauth2/revoke` send only `client_id` (plus `code_verifier` for the code
+  exchange). Access tokens carry `aud=albedo-cli`, `roles` and `name`, so a resource server that should accept
+  them must list `albedo-cli` among its audiences.
+- `app.auth.cli.client-id` (env: `APP_AUTH_CLI_CLIENT_ID`, default: `albedo-cli`)
+- `app.auth.cli.redirect-uris` (env: `APP_AUTH_CLI_REDIRECT_URIS`, comma separated, default:
+  `http://127.0.0.1/callback`)
+- `app.auth.cli.scopes` (env: `APP_AUTH_CLI_SCOPES`, default: `read,write`)
+- Changed values are applied to the stored registration on the next start.
+
+### Other settings
+
+JWT signing key:
+
+Access tokens are signed with a persistent RSA key so they survive restarts. Generate one with
+`openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt-signing-key.pem` (unencrypted PKCS#8,
+at least 2048 bits) and keep it out of version control.
+
+- `app.auth.jwt.rsa-private-key-file` (env: `AUTH_JWT_RSA_PRIVATE_KEY_FILE`): path to the PEM file. Preferred.
+- `app.auth.jwt.rsa-private-key` (env: `AUTH_JWT_RSA_PRIVATE_KEY`): the PEM itself; literal `\n` sequences are
+  accepted. Set the file or the inline value, not both.
+- `app.auth.jwt.previous-rsa-key-file` / `app.auth.jwt.previous-rsa-key` (env: `AUTH_JWT_PREVIOUS_RSA_KEY_FILE` /
+  `AUTH_JWT_PREVIOUS_RSA_KEY`): previous key during a rotation; published in `/oauth2/jwks`, never used to sign.
+- `app.auth.jwt.generate-if-missing` (env: `AUTH_JWT_GENERATE_IF_MISSING`, default: `false`; `true` in the `dev`
+  profile and in tests). Never honoured in the `prod` profile.
+- `app.auth.jwt.generated-key-file` (env: `AUTH_JWT_GENERATED_KEY_FILE`, default: `./data/jwt-signing-key.pem`).
+- With no key configured, startup fails unless `generate-if-missing` is `true` outside `prod`. Then a key is generated
+  on the first start, saved to `generated-key-file` (owner-only on POSIX and ACL file systems), reused afterwards,
+  and a warning is logged.
+- The `kid` is the key's RFC 7638 thumbprint. The former HS256 setting
+  `spring.security.oauth2.resource-owner.jwt.signing-key` is no longer used.
+- See [`05_JWT_Token_Generation_v1.md`](05_JWT_Token_Generation_v1.md#signing-key) for rotation.
+
+Multi-factor authentication (TOTP):
+
+- `app.auth.mfa.encryption-key` (env: `APP_AUTH_MFA_ENCRYPTION_KEY`): Base64 of 32 random bytes, generated with
+  `openssl rand -base64 32`. It encrypts the stored authenticator secrets (AES-256-GCM). Required outside the `dev`
+  and `test` profiles: without it startup fails. A key that is set but is not Base64 of exactly 32 bytes (for
+  example a copied placeholder) fails startup in every profile, `dev` included. Only a missing or empty key falls
+  back, in `dev` and `test` only, to a publicly known development key, with a warning.
+- Back the key up with the database and keep it out of version control. Changing or losing it makes every stored
+  secret unreadable: users with MFA can then not sign in until an operator runs `local-user mfa-reset` for them.
+- `app.auth.mfa.issuer` (env: `APP_AUTH_MFA_ISSUER`, default: `eXplosion`, `Albedo` with the `albedo` profile): the name
+  authenticator apps show next to the account.
+
+Notifications (Password Reset):
+
+- `notification.email.enabled` (default: `false`)
+- `notification.email.from-address` (env: `MAIL_FROM_ADDRESS`)
+- `notification.email.subject` (default: `eXplosion password reset`, `Albedo Auth Password Reset` with the `albedo` profile)
+- `notification.email.reset-url` (env: `PASSWORD_RESET_URL`, base URL that receives the token param)
+- `notification.sms.enabled` (default: `false`)
+- Spring Mail properties are present but commented; configure `spring.mail.*` and set `notification.email.enabled=true`
+  to send emails.
+
+Password policy:
+
+- Registration and password reset require at least 12 characters, including an uppercase letter, a lowercase letter,
+  a digit, and a special character. Whitespace is not allowed. Weak passwords receive a `400 Bad Request` response.
+
+Public endpoint rate limiting:
+
+- Registration and password-reset initiation are limited per client IP to 5 requests per minute by default. Exceeded
+  limits return `429 Too Many Requests` with a `Retry-After` header and a generic error message.
+- Configure the limit with `APP_AUTH_RATE_LIMIT_MAX_REQUESTS` and `APP_AUTH_RATE_LIMIT_WINDOW` (an ISO-8601 duration,
+  such as `PT1M`). Limits are in-memory and reset when the application restarts; deployments with multiple instances
+  should use a shared edge/API gateway limiter for cluster-wide enforcement.
+- Behind a reverse proxy, the client IP comes from `X-Forwarded-For` only when the immediate peer matches
+  `server.tomcat.remoteip.internal-proxies` (env: `APP_AUTH_TRUSTED_PROXIES`, a Java regular expression matched
+  against the whole peer IP; default: loopback only, `127\.\d+\.\d+\.\d+|0:0:0:0:0:0:0:1|::1`; empty trusts no
+  peer). The right-most `X-Forwarded-For` entry that is not a trusted proxy is the client. From a trusted proxy,
+  `X-Forwarded-Proto` also sets the request scheme (`https` implies port 443), which affects absolute redirects such
+  as the login page; the token issuer stays `app.auth.issuer`. `X-Forwarded-Host` and `X-Forwarded-Port` are
+  ignored (`server.tomcat.remoteip.host-header` and `port-header` are empty), so redirects use the `Host` header the
+  proxy sends. `X-Real-IP` is not read.
+- The proxy must overwrite or append to `X-Forwarded-For` with the address it received the request from (Nginx:
+  `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`) and should send `X-Forwarded-Proto`. Trust only
+  the proxy's own address: in Docker, give the proxy a fixed IP and do not trust the whole network, because traffic
+  to a published port can arrive from the network's gateway address.
+
+Account lockout:
+
+- Failed sign-in attempts are tracked per user. After 5 failures, the account is locked for 15 minutes.
+- Wrong two-step sign-in codes count as failures too. For an account with two-step sign-in, only a completed sign-in
+  (password and code) resets the count.
+- A successful login resets the failure count. An expired lockout is cleared on the next authentication attempt.
+- Each rejected sign-in request counts once, through the password grant and the hosted form alike. The password
+  grant answers a wrong password and a locked account alike with
+  `400 {"error":"invalid_grant"}`.
+- Lock times are stored and checked in UTC with the application clock, so the server's time zone does not matter.
+- Configure the threshold with `APP_AUTH_ACCOUNT_LOCKOUT_MAX_FAILED_ATTEMPTS` and duration with
+  `APP_AUTH_ACCOUNT_LOCKOUT_DURATION` (ISO-8601 duration, such as `PT15M`).
+
+Actuator:
+
+- `management.endpoints.web.exposure.include=mappings` (exposes mappings endpoint)
+
+### Database migrations
+
+Flyway applies the versioned scripts in `auth-api/src/main/resources/db/migration` on startup, before JPA starts;
+Hibernate only validates the entities against the result (`ddl-auto=validate`) and never changes the schema.
+
+- An empty database runs every script, starting with `V1__baseline.sql` (entity, Envers audit and Authorization
+  Server tables).
+- A database created before Flyway (by `ddl-auto=update` and the Authorization Server schema scripts) has the `V1`
+  tables but no `flyway_schema_history`. `spring.flyway.baseline-on-migrate=true` with `baseline-version=1` records
+  it as version 1 without running `V1`, then applies the later scripts.
+- Baselining does not check the existing tables. A database last started by a build older than the current one can
+  miss columns: one from release v0.1.0 (production) or any build before the pen name (#49) lacks
+  `users.display_name`, `users_aud.display_name` and `users_aud.display_name_mod`.
+  `V2__reconcile_pre_flyway_schemas.sql` adds them when they are missing and does nothing otherwise.
+- Before the first Flyway deploy, back the database up and compare its schema with `V1` (the dump check in the
+  migration guide); anything other than the pen name columns needs its own fix first.
+- To change the schema, change the entity and add `V<next>__<description>.sql`; never edit a merged script.
+
+See [`13_Database_Migrations_v1.md`](13_Database_Migrations_v1.md) for the baseline reasoning, the
+pre-upgrade check, and how to write and test a migration.
+
+## Deployment
+
+- Build a bootable jar from `auth-api` if you prefer:
+
+```
+./gradlew :auth-api:bootJar
+```
+
+The jar will be in `auth-api/build/libs/` (`auth-api.jar`).
+
+- Configure environment variables for the target environment (database, issuer, OAuth2 clients, JWT signing key,
+  mail) and start the app with your process manager/container. Every profile except `dev` requires
+  `AUTH_JWT_RSA_PRIVATE_KEY_FILE` or `AUTH_JWT_RSA_PRIVATE_KEY`.
+- Albedo deployments activate the `albedo` profile next to the environment profile (for example
+  `SPRING_PROFILES_ACTIVE=prod,albedo`) and set `APP_AUTH_CLIENT_SECRET`; without the profile no client is
+  registered. See [Albedo profile](#albedo-profile).
+
+## CI and releases
+
+eXplosion CI runs `./gradlew clean build` for pull requests targeting `dev`,
+pushes to `dev`, and semver release tags. Every run verifies the bootable
+`auth-api` JAR and uploads it as a workflow artifact.
+
+Push a semver tag such as `v0.1.0` to publish a GitHub Release containing:
+
+- `explosion-<tag>.jar`
+- `explosion-<tag>.jar.sha256`
+
+The production Compose stack downloads these assets from the tagged release and
+verifies the checksum before building the auth runtime image.
+
+### Security scans
+
+The `eXplosion security scans` workflow runs CodeQL, a Trivy scan of the `auth-api`
+container image (OS packages and Java dependencies), and a gitleaks secret
+scan on pull requests, pushes to `dev`, and weekly. It fails on fixable
+CRITICAL or HIGH vulnerabilities and on unreviewed secrets; findings appear in
+the repository's code scanning alerts. Reviewed exceptions live in
+`.trivyignore.yaml` and `.gitleaksignore`. See
+[`12_Security_Scanning_v1.md`](12_Security_Scanning_v1.md) for the gate
+policy, local commands, and false-positive handling. The scan builds
+`auth-api/Dockerfile`. The production image is built from
+`infrastructure/docker/auth.Dockerfile` in `albedo-infrastructure`, so its OS
+package results apply to production only while both runtime stages stay
+aligned.
+
+## Environment & Compatibility
+
+- Java 17 is required. The root `build.gradle` sets the toolchain for all subprojects:
+    - `java.toolchain.languageVersion = JavaLanguageVersion.of(17)`.
+    - No toolchain resolver is configured, so a JDK 17 must be installed where Gradle can find it. Gradle itself may
+      run on a newer JDK (CI runs it on JDK 21) and still compiles and tests with the JDK 17 toolchain.
+- The container image (`auth-api/Dockerfile`) builds with `eclipse-temurin:17-jdk` and runs on
+  `eclipse-temurin:17-jre-alpine`, with `apk upgrade` applied to pick up Alpine security fixes.
+- Spring Boot 3.5.x baseline. Notable implications compared to older Boot 2.x line:
+    - Jakarta namespace (`jakarta.*`) for JPA/Servlet APIs.
+    - Spring Authorization Server 1.5.x and Spring Security 6.5.x, versions managed by the Spring Boot BOM.
+    - MySQL driver artifact is `com.mysql:mysql-connector-j`.
+- Tested with Gradle Wrapper as included in the repo; prefer `./gradlew` over a local Gradle install.
+
+### Upgrade notes: Spring Boot 3.3 to 3.5 (#59)
+
+- No configuration properties used by this service were renamed or removed; existing environment variables keep working.
+- Spring Boot 3.4+ enables graceful shutdown by default: on `SIGTERM` the server stops accepting requests and waits for
+  in-flight requests (up to `spring.lifecycle.timeout-per-shutdown-phase`, 30s) before exiting.
+- Spring Authorization Server 1.5 and Spring Security 6.5 keep the existing endpoints, token formats, and client
+  settings. The custom `password` grant still works but its `AuthorizationGrantType.PASSWORD` constant and
+  `OAuth2AuthorizationServerConfiguration.applyDefaultSecurity` are deprecated for removal in the next major line.
+- Hibernate 6.6 and MySQL Connector/J 9 come with the new baseline. Schema changes now go through Flyway migrations
+  (#64); see [Database migrations](#database-migrations).
+- JUnit versions are managed by the Spring Boot BOM (JUnit 5.12); test runs need `junit-platform-launcher` on the test
+  runtime classpath, which the root `build.gradle` declares.
+- `auth-api/build.gradle` overrides Tomcat, Netty, Jackson, and BouncyCastle versions for CVE fixes; see
+  [`12_Security_Scanning_v1.md`](12_Security_Scanning_v1.md).
