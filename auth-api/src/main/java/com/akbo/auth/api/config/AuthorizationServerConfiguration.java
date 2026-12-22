@@ -1,6 +1,7 @@
 package com.akbo.auth.api.config;
 
 import com.akbo.auth.api.oauth.ClientAudiences;
+import com.akbo.auth.api.oauth.oidc.AccountUserInfoMapper;
 import com.akbo.auth.api.oauth.password.OAuth2PasswordAuthenticationProvider;
 import com.akbo.auth.api.oauth.password.PasswordAuthenticationConverter;
 import com.akbo.auth.api.oauth.publicclient.PublicClientRefreshAuthenticationConverter;
@@ -10,6 +11,7 @@ import com.akbo.auth.api.security.AuthorizePromptFilter;
 import com.akbo.auth.api.security.ExpiredLoginSessionFilter;
 import com.akbo.auth.api.security.mfa.MfaCodeVerifier;
 import com.akbo.auth.api.service.TokenLogoutService;
+import com.akbo.auth.api.service.UserService;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,6 +24,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -31,6 +34,7 @@ import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.OAuth2Token;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.core.oidc.OidcScopes;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationConsentService;
 import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationService;
@@ -41,6 +45,7 @@ import org.springframework.security.oauth2.server.authorization.client.JdbcRegis
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.config.annotation.web.configuration.OAuth2AuthorizationServerConfiguration;
 import org.springframework.security.oauth2.server.authorization.config.annotation.web.configurers.OAuth2AuthorizationServerConfigurer;
+import org.springframework.security.oauth2.server.authorization.oidc.OidcProviderConfiguration;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.security.oauth2.server.authorization.token.DelegatingOAuth2TokenGenerator;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
@@ -48,14 +53,25 @@ import org.springframework.security.oauth2.server.authorization.token.JwtGenerat
 import org.springframework.security.oauth2.server.authorization.token.OAuth2AccessTokenGenerator;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenGenerator;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.DelegatingAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.preauth.AbstractPreAuthenticatedProcessingFilter;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+
+import java.util.LinkedHashMap;
+import java.util.List;
 
 @Configuration
 @EnableConfigurationProperties(AuthClientsProperties.class)
 public class AuthorizationServerConfiguration {
+
+    /** Scopes advertised in the discovery document besides {@code openid}. */
+    private static final List<String> OIDC_SCOPES = List.of(OidcScopes.PROFILE, OidcScopes.EMAIL);
 
     @Bean
     @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -64,7 +80,8 @@ public class AuthorizationServerConfiguration {
             final OAuth2PasswordAuthenticationProvider passwordAuthenticationProvider,
             final RegisteredClientRepository registeredClientRepository,
             final AuthorizationServerSettings authorizationServerSettings,
-            final SessionRegistry sessionRegistry)
+            final SessionRegistry sessionRegistry,
+            final UserService userService)
             throws Exception {
         OAuth2AuthorizationServerConfiguration.applyDefaultSecurity(http);
 
@@ -88,7 +105,34 @@ public class AuthorizationServerConfiguration {
                                     .authenticationProvider(
                                             new PublicClientRefreshAuthenticationProvider(
                                                     registeredClientRepository)));
+            // OpenID Provider: discovery, ID tokens for openid requests, userinfo and
+            // RP-initiated logout (end-session). Dynamic client registration stays disabled.
+            authorizationServerConfigurer.oidc(
+                    oidc ->
+                            oidc.providerConfigurationEndpoint(
+                                            endpoint ->
+                                                    endpoint.providerConfigurationCustomizer(
+                                                            AuthorizationServerConfiguration
+                                                                    ::advertiseScopes))
+                                    .userInfoEndpoint(
+                                            userInfo ->
+                                                    userInfo.userInfoMapper(
+                                                            new AccountUserInfoMapper(
+                                                                    userService))));
         }
+
+        // The userinfo endpoint authenticates the caller with its access token. Only userinfo
+        // answers
+        // a missing or bad token with a Bearer challenge; every other endpoint keeps sending
+        // unauthenticated callers to the hosted login page, whatever they accept.
+        http.oauth2ResourceServer(
+                resourceServer ->
+                        resourceServer
+                                .jwt(Customizer.withDefaults())
+                                .authenticationEntryPoint(
+                                        userInfoEntryPoint(
+                                                authorizationServerSettings
+                                                        .getOidcUserInfoEndpoint())));
 
         // A login session expired by a password change cannot authorise a new code: it is logged
         // out and sent back to the login page before the authorization endpoint runs
@@ -135,8 +179,9 @@ public class AuthorizationServerConfiguration {
     /**
      * Same generators as the framework default, except that public clients also receive a refresh
      * token (the default withholds it) and access tokens carry the {@code roles} claim and the
-     * client's configured audiences as {@code aud}. Refresh tokens for the public clients rotate on
-     * every use.
+     * client's configured audiences as {@code aud}. ID tokens keep the framework's {@code aud}, the
+     * client id, as OpenID Connect requires. Refresh tokens for the public clients rotate on every
+     * use.
      */
     @Bean
     public OAuth2TokenGenerator<OAuth2Token> tokenGenerator(
@@ -206,6 +251,22 @@ public class AuthorizationServerConfiguration {
                 jwtEncoder,
                 authorizationServerSettings,
                 mfaCodeVerifier);
+    }
+
+    private static void advertiseScopes(final OidcProviderConfiguration.Builder configuration) {
+        configuration.scopes(scopes -> scopes.addAll(OIDC_SCOPES));
+    }
+
+    private static AuthenticationEntryPoint userInfoEntryPoint(final String userInfoEndpoint) {
+        final LinkedHashMap<RequestMatcher, AuthenticationEntryPoint> entryPoints =
+                new LinkedHashMap<>();
+        entryPoints.put(
+                PathPatternRequestMatcher.withDefaults().matcher(userInfoEndpoint),
+                new BearerTokenAuthenticationEntryPoint());
+        final DelegatingAuthenticationEntryPoint entryPoint =
+                new DelegatingAuthenticationEntryPoint(entryPoints);
+        entryPoint.setDefaultEntryPoint(new LoginUrlAuthenticationEntryPoint("/login"));
+        return entryPoint;
     }
 
     private static MediaTypeRequestMatcher createHtmlRequestMatcher() {
