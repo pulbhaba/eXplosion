@@ -90,8 +90,11 @@ JWK set, applies the default validators, and rejects a token whose `jti` is in `
 ### Token issuance flows
 
 Access tokens are RS256 JWTs signed with the current key. User tokens carry `sub` (username), `roles`, and `name`;
-client-credentials tokens carry an empty `roles` list (`[]`) and no `name`. The registered clients are
-created on first start from `app.auth.*` settings:
+client-credentials tokens carry an empty `roles` list (`[]`) and no `name`. Clients are configured under
+`app.auth.clients[<i>].*` and provisioned at startup: a missing client is created with its client id as
+registration id, an existing one is updated in place when it differs from the configuration, and registrations
+that are not configured are left alone. Without configuration no client is registered. The `albedo` profile
+(`application-albedo.properties`) configures the Albedo clients from the `app.auth.*` settings below:
 
 | Client | Type | Grants | Refresh tokens |
 |--------|------|--------|----------------|
@@ -259,7 +262,7 @@ flowchart LR
 | `role_update_requests` | `ROLE_EDITOR` requests and their review status | Reviewed under `/admin/promotions` |
 | `revoked_jwt_tokens` | `jti` and expiry of access tokens revoked by `POST /user/logout` | Expired rows are pruned on the next logout |
 | `oauth2_authorization` | Issued codes, access and refresh tokens per authorization | Logout removes the refresh token's authorization; `PUT /user/me/password` and a reset through `POST /public/change-password/` delete all of the account's authorizations in the transaction that saves the password |
-| `oauth2_registered_client` | `albedo-client`, `albedo-mobile` and `albedo-cli` | Saved on first start if missing |
+| `oauth2_registered_client` | The configured clients (`albedo-client`, `albedo-mobile` and `albedo-cli` with the `albedo` profile) | Created or updated from `app.auth.clients` at startup |
 | Session registry | Login sessions by account | `PUT /user/me/password` and a reset through `POST /public/change-password/` expire them, so a stale session cannot authorise a new code |
 
 ### How other Albedo services use auth
@@ -269,8 +272,8 @@ flowchart LR
   frontend signs in with the password grant, refreshes with the refresh-token grant, and logs out through
   `POST /user/logout` and `/oauth2/revoke`.
 - **Mobile apps:** sign in through the hosted login page with the authorization-code flow and PKCE as the public
-  `albedo-mobile` client. Their tokens carry `aud=albedo-mobile` (the framework sets `aud` to the requesting
-  client's id). `POST /user/logout` revokes the app's tokens but cannot end the browser's login session, so after a
+  `albedo-mobile` client. Their tokens carry `aud=albedo-mobile` (`aud` is the client's configured `audiences`,
+  which the `albedo` profile sets to each client's own id). `POST /user/logout` revokes the app's tokens but cannot end the browser's login session, so after a
   sign-out the apps send `prompt=login` on the next authorization request to show the login form again (see the
   README's "Authorization request parameters").
 - **Command-line tool (`albedo-cli`):** signs in like the mobile apps, through the hosted login page with the
@@ -376,9 +379,9 @@ The authenticated API surface is intentionally small and composed of:
     ./gradlew build
     ```
 
-3. **Run the Service**: Start the service using Gradle.
+3. **Run the Service**: Start the service using Gradle, with the `albedo` profile for the Albedo clients.
     ```bash
-    ./gradlew bootRun
+    SPRING_PROFILES_ACTIVE=dev,albedo ./gradlew :auth-api:bootRun
     ```
 
 4. **Access the Endpoints**: Use a tool like Postman or cURL to interact with the API endpoints provided by the

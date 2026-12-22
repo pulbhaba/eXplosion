@@ -114,26 +114,35 @@ Tokens are issued by the configured issuer (`app.auth.issuer`, default `http://l
 
 ## Lifetimes
 
-- **Access Token TTL:** Configurable via `app.auth.access-token-ttl` (default 1 hour).
-- **Refresh Token TTL:** Configurable via `app.auth.refresh-token-ttl` (default 12 hours).
-- Refresh tokens are reusable (`reuseRefreshTokens=true`); set to false when stricter rotation is required.
+- **Access Token TTL:** Configurable via `app.auth.access-token-ttl` (default 1 hour), or per client via
+  `app.auth.clients[<i>].access-token-ttl`.
+- **Refresh Token TTL:** Configurable via `app.auth.refresh-token-ttl` (default 12 hours), or per client via
+  `app.auth.clients[<i>].refresh-token-ttl`.
+- Confidential clients reuse refresh tokens (`reuseRefreshTokens=true`); public clients rotate them on every use.
 - Changing the password through `PUT /user/me/password` deletes every stored authorization of the account, so all
   of its refresh tokens stop working at once, and expires its hosted-login sessions, so none of them can obtain a
   new authorization code. Access tokens are self-contained JWTs and stay valid until they expire.
 
 ## Client Configuration
 
-Register confidential clients through configuration (see `application.properties`):
+Clients are configured as a list under `app.auth.clients[<i>].*` and provisioned at startup (created when missing,
+updated when they differ from the configuration). None is configured by default; the `albedo` profile
+(`application-albedo.properties`) configures the three Albedo clients. See the README's
+[OAuth clients](../README.md#oauth-clients) for every key.
 
 ```
-app.auth.client-id=albedo-client
-app.auth.client-secret=albedo-secret
-app.auth.client-scopes=openid,profile,read,write
-app.auth.client-redirect-uri=http://127.0.0.1:8080/login/oauth2/code/albedo-client
+app.auth.clients[0].client-id=web
+app.auth.clients[0].type=confidential
+app.auth.clients[0].secret=${WEB_CLIENT_SECRET}
+app.auth.clients[0].grant-types=password,refresh_token
+app.auth.clients[0].scopes=read,write
+app.auth.clients[0].audiences=novels-api
 ```
 
 - Secrets are stored hashed with the configured `PasswordEncoder`.
-- Additional clients can be added by expanding the registration logic.
+- Access tokens carry the client's `audiences` as `aud`; a client without `audiences` gets its own client id, the
+  framework default, so each Albedo client's tokens carry `aud=<its client id>`.
+- `access-token-ttl` and `refresh-token-ttl` per client override the global lifetimes above.
 
 ## Resource Server Validation
 
