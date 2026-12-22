@@ -149,6 +149,36 @@ class MfaServiceIntegrationTest {
     private record EnabledMfa(String secret, List<String> recoveryCodes) {}
 
     @Test
+    void lostEncryptionKey_neverLetsAnyCodeThrough() {
+        EnabledMfa enabled = enableMfa();
+        byte[] otherKey = new byte[32];
+        otherKey[0] = 1;
+        MfaServiceImpl withOtherKey =
+                new MfaServiceImpl(
+                        userRepository,
+                        userMfaRepository,
+                        recoveryCodeRepository,
+                        new MfaSecretCipher(otherKey, new java.security.SecureRandom()),
+                        "Albedo Test",
+                        clock,
+                        new java.security.SecureRandom());
+
+        // The TOTP secret cannot be decrypted: the check fails closed with an error.
+        assertThatThrownBy(
+                        () ->
+                                transactionTemplate.execute(
+                                        status ->
+                                                withOtherKey.verify(
+                                                        username, currentCode(enabled.secret()))))
+                .hasRootCauseInstanceOf(java.security.GeneralSecurityException.class);
+        // Recovery codes are keyed with a key derived from the lost key, so none matches.
+        Boolean recoveryAccepted =
+                transactionTemplate.execute(
+                        status -> withOtherKey.verify(username, enabled.recoveryCodes().get(0)));
+        assertThat(recoveryAccepted).isFalse();
+    }
+
+    @Test
     void lockQuery_runsInATransaction() {
         mfaService.startSetup(username);
 

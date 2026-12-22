@@ -83,6 +83,18 @@ public class MfaConfiguration {
         throw keyProblem("is not set");
     }
 
+    /**
+     * Whether {@code configured} is the Base64 encoding of the publicly known development key, for
+     * example because it was copied from documentation or a development environment.
+     */
+    public static boolean isDevelopmentKey(final String configured) {
+        if (configured == null || configured.isBlank()) {
+            return false;
+        }
+        byte[] key = decode(configured.trim());
+        return key != null && java.util.Arrays.equals(key, DEV_ONLY_ENCRYPTION_KEY);
+    }
+
     private static IllegalStateException keyProblem(final String problem) {
         return new IllegalStateException(
                 "app.auth.mfa.encryption-key (APP_AUTH_MFA_ENCRYPTION_KEY) "
