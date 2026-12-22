@@ -4,14 +4,14 @@ import com.akbo.auth.api.mfa.MfaService;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.authentication.event.AuthenticationFailureBadCredentialsEvent;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 
 /**
  * The second sign-in step shared by every way a user signs in. A wrong code is published as a bad
- * credentials failure for the account, so it counts toward the same lockout as a wrong password; a
- * right one is published as an {@link MfaAuthenticationSuccessEvent}, which ends the failure count.
+ * credentials failure for the account ({@link MfaAuthenticationFailureEvent}), so it counts toward
+ * the same lockout as a wrong password; a right one is published as an {@link
+ * MfaAuthenticationSuccessEvent}, which ends the failure count.
  */
 @Component
 public class MfaCodeVerifier {
@@ -50,7 +50,7 @@ public class MfaCodeVerifier {
      */
     public void recordFailure(final String username) {
         eventPublisher.publishEvent(
-                new AuthenticationFailureBadCredentialsEvent(
+                new MfaAuthenticationFailureEvent(
                         UsernamePasswordAuthenticationToken.unauthenticated(username, null),
                         new BadCredentialsException("Invalid two-factor authentication code")));
     }
