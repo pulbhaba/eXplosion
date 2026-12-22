@@ -211,9 +211,9 @@ app.auth.clients[1].scopes=read
 
 Public clients have no secret, must use PKCE and rotate refresh tokens. Confidential clients authenticate with
 `client_secret_basic` or `client_secret_post`; their secret is stored hashed. Each client can set its own
-`audiences`, `access-token-ttl` and `refresh-token-ttl`; `post-logout-redirect-uris` lists the
-URLs OpenID Connect end-session (`/connect/logout`) may redirect to; the defaults are `app.auth.access-token-ttl` (`PT1H`) and
-`app.auth.refresh-token-ttl` (`PT12H`). See [OAuth clients](docs/15_Configuration_and_Deployment_Reference_v1.md#oauth-clients)
+`audiences`, `access-token-ttl` and `refresh-token-ttl`; the defaults are `app.auth.access-token-ttl` (`PT1H`) and
+`app.auth.refresh-token-ttl` (`PT12H`). `post-logout-redirect-uris` lists the URLs that OpenID Connect end-session
+(`/connect/logout`) may redirect to. See [OAuth clients](docs/15_Configuration_and_Deployment_Reference_v1.md#oauth-clients)
 for every key.
 
 ### CORS
