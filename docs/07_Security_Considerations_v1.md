@@ -68,6 +68,15 @@ the expected load.
   Authorization Server re-encodes an outdated client secret hash on the client's next successful
   authentication.
 
+## Production-required settings
+
+With the `prod` profile active the service refuses to start while a development fallback is in place: a generated or
+missing JWT signing key, a missing or publicly known MFA encryption key, the default password-reset secret and salt,
+the default database password, a wildcard or (with a browser client) empty CORS origin list, and development or
+too short client secrets. All failures are reported at once. The full list, the exact rules, and how to store and
+rotate the MFA key, signing key, provider secrets and database password are in
+[`15_Configuration_and_Deployment_Reference_v1.md`](15_Configuration_and_Deployment_Reference_v1.md#production-required-settings).
+
 ## Token Storage
 
 Explain where and how JWT tokens will be stored (e.g., in cookies, local storage).
@@ -139,7 +148,9 @@ Accounts can turn on two-step sign-in with an authenticator app. It is optional 
   `dev` and `test` profiles use when no key is set.
 - Changing or losing the key makes stored secrets unreadable; affected users need an administrator reset
   (`DELETE /admin/users/{username}/mfa`, or `local-user mfa-reset` when no administrator can sign in). Back the
-  key up with the database.
+  key up, stored apart from the database backup. Losing it never bypasses MFA: codes are refused until an
+  administrator resets the account. See
+  [production settings](15_Configuration_and_Deployment_Reference_v1.md#protected-storage-and-rotation).
 - Recovery codes are stored as HMAC-SHA256 of the account id and the code, keyed with a key derived
   from the encryption key. A code carries 50 random bits, so a plain unsalted hash could be cracked
   offline for every account at once; with the key kept out of the database a dump does not allow

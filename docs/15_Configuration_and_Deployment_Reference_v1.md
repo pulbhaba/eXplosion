@@ -419,6 +419,68 @@ Hibernate only validates the entities against the result (`ddl-auto=validate`) a
 See [`13_Database_Migrations_v1.md`](13_Database_Migrations_v1.md) for the baseline reasoning, the
 pre-upgrade check, and how to write and test a migration.
 
+## Production-required settings
+
+With the `prod` profile active (for example `SPRING_PROFILES_ACTIVE=prod` or `prod,albedo`) the service checks its
+configuration before it creates any other bean (`ProductionReadinessCheck`) and refuses to start when a development
+fallback is still in place. The check is tied to the `prod` profile because an operator sets it on purpose to mark a
+real deployment; a start without any profile is not blocked. It collects every failure and stops once, with a message
+that lists each failed setting by property name and environment variable. Secret values are never printed.
+
+Required, and the failure each rule reports:
+
+| Setting (environment variable) | Rule |
+| --- | --- |
+| `app.auth.jwt.rsa-private-key-file` (`AUTH_JWT_RSA_PRIVATE_KEY_FILE`) or `app.auth.jwt.rsa-private-key` (`AUTH_JWT_RSA_PRIVATE_KEY`) | A signing key is configured. |
+| `app.auth.jwt.generate-if-missing` (`AUTH_JWT_GENERATE_IF_MISSING`) | Not `true`: a generated key is a development fallback. |
+| `app.auth.mfa.encryption-key` (`APP_AUTH_MFA_ENCRYPTION_KEY`) | Set, and not the publicly known development key. |
+| `spring.security.client.secret` (`ENCRYPT_SECRET`) and `spring.security.client.salt` (`ENCRYPT_SALT`) | Set to random values of your own, not `enc-secret` / `enc-salt` or the dev profile's values. |
+| `spring.datasource.password` (`SPRING_DATASOURCE_PASSWORD`) | Not the default `test_pass`. |
+| `app.auth.cors.allowed-origins` (`APP_AUTH_CORS_ALLOWED_ORIGINS`) | No `*`; not empty while a browser client is configured. |
+| `app.auth.clients[<i>].secret` of each confidential client | At least 16 characters and not a known development value (`albedo-secret`, `test-secret`, `secret`, `password`, `changeme`, or `app.auth.albedo.dev-client-secret`). |
+
+A browser client is a public client with at least one `http` or `https` redirect URI. A custom-scheme redirect (a
+mobile app, for example `org.akbo.albedo.novels:/oauth2redirect`) does not make a client a browser client, and neither
+does a loopback redirect (`127.0.0.1`, `[::1]`, `localhost`), which is how a command-line tool receives the code. A
+confidential client never counts. The wildcard origin keeps one message, shared with the CORS configuration, which
+still refuses it as a second line of defence; the JWT key loader and the MFA key check also stay in place.
+
+Not checked by the startup check: the social provider client secrets. The placeholder values of
+`application-social.properties` only apply when the `social` profile is active; set every provider secret there.
+
+### Protected storage and rotation
+
+Keep every secret below out of version control, images and logs. Inject it from a secret store (Docker or Kubernetes
+secrets, a cloud secret manager) as a file or environment variable readable by the service user only, and restrict
+who can read it.
+
+- **MFA encryption key** (`APP_AUTH_MFA_ENCRYPTION_KEY`). Back it up next to, but separately from, the database
+  backup: a dump plus this key reveals every authenticator secret. There is no automatic re-encryption, so the key
+  cannot be rotated in place: replacing it makes every stored secret unreadable. To rotate, plan a maintenance
+  window: set the new key, reset MFA for every enrolled account (`DELETE /admin/users/{username}/mfa`, or `local-user
+  mfa-reset`) and have the users enrol again. Rotate it only if it may have leaked.
+  Losing the key never bypasses MFA. Without the right key the service cannot decrypt an authenticator secret, so
+  checking a TOTP code fails with an error and signing in is refused. Recovery codes are stored as HMAC values keyed
+  from the key, so no recovery code matches either. Password-only sign-in is not offered to an account with MFA. The
+  affected users re-enrol after an administrator resets their MFA; see
+  [`07_Security_Considerations_v1.md`](07_Security_Considerations_v1.md#multi-factor-authentication-totp).
+- **JWT signing key** (`AUTH_JWT_RSA_PRIVATE_KEY_FILE`). Rotate by deploying the new key as the current one and the
+  old key as `AUTH_JWT_PREVIOUS_RSA_KEY_FILE`, then drop the previous key after the longest access-token lifetime;
+  see [`05_JWT_Token_Generation_v1.md`](05_JWT_Token_Generation_v1.md#rotating-the-key). Rotate on a schedule and
+  at once after a suspected leak. A file with owner-only permissions is preferred to the inline variable.
+- **Social provider secrets** (`GOOGLE_CLIENT_SECRET`, `FACEBOOK_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET`,
+  `MICROSOFT_CLIENT_SECRET`). Create the new secret in the provider console, deploy it, then delete the old one. Most
+  providers allow two secrets at once, so no sign-in fails.
+- **Database password** (`SPRING_DATASOURCE_PASSWORD`). Use a dedicated database user with only the rights the service
+  needs. To rotate, create the new password for that user (or a second user), deploy it, and retire the old one;
+  connections open at that moment keep the old credentials until the pool recycles them.
+- **Password-reset secret and salt** (`ENCRYPT_SECRET`, `ENCRYPT_SALT`) and **client secrets**
+  (`APP_AUTH_CLIENT_SECRET` and the like). Changing the reset secret invalidates reset links already sent (they
+  last 15 minutes by default). A client secret is stored hashed; change it in configuration and in the client
+  together.
+
+See also [Security Considerations](07_Security_Considerations_v1.md#production-required-settings).
+
 ## Deployment
 
 - Build a bootable jar from `auth-api` if you prefer:
@@ -431,7 +493,8 @@ The jar will be in `auth-api/build/libs/` (`auth-api.jar`).
 
 - Configure environment variables for the target environment (database, issuer, OAuth2 clients, JWT signing key,
   mail) and start the app with your process manager/container. Every profile except `dev` requires
-  `AUTH_JWT_RSA_PRIVATE_KEY_FILE` or `AUTH_JWT_RSA_PRIVATE_KEY`.
+  `AUTH_JWT_RSA_PRIVATE_KEY_FILE` or `AUTH_JWT_RSA_PRIVATE_KEY`. The `prod` profile also refuses to start with any
+  development fallback; see [Production-required settings](#production-required-settings).
 - Albedo deployments activate the `albedo` profile next to the environment profile (for example
   `SPRING_PROFILES_ACTIVE=prod,albedo`) and set `APP_AUTH_CLIENT_SECRET`; without the profile no client is
   registered. See [Albedo profile](#albedo-profile).

@@ -230,11 +230,20 @@ first Flyway deploy, by hand or with a reconcile migration like `V2`, and the ch
 deploy, the same dump of the upgraded database should match a fresh database migrated to the latest
 version (V1 plus every later migration) plus `flyway_schema_history`.
 
+## Consumer migrations
+
+A project that consumes eXplosion can add its own migrations with `app.auth.extra-migration-locations`
+(`APP_AUTH_EXTRA_MIGRATION_LOCATIONS`, comma-separated Flyway locations, empty by default). They are appended to
+`classpath:db/migration` and run in the same Flyway run. The core owns versions `V1` to `V999`; consumer
+migrations must be `V1000` or higher, and startup fails when a consumer location holds a lower version
+(`ConsumerMigrationConfiguration`). `ConsumerMigrationConfigurationTest` fails the build if a core migration is ever
+`V1000` or higher. See the [consumer guide](18_Consumer_Guide_v1.md#consumer-migrations).
+
 ## Adding a migration
 
 1. Change the entity (or add one) in `auth-data`.
 2. Add `auth-api/src/main/resources/db/migration/V<next>__<what_changes>.sql`, for example
-   `V2__add_users_last_login.sql`. Versions are integers, one higher than the latest; the description
+   `V2__add_users_last_login.sql`. Versions are integers, one higher than the latest and always below 1000 (`V1000` and up belong to consumers); the description
    uses underscores for spaces.
 3. Write MySQL 8.0 DDL that produces exactly what Hibernate expects: the column types, nullability
    and constraint names it would generate. Reuse the constraint names from earlier scripts when

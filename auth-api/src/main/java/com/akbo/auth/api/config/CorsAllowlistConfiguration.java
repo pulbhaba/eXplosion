@@ -21,6 +21,15 @@ import java.util.List;
 @EnableConfigurationProperties(CorsProperties.class)
 public class CorsAllowlistConfiguration {
 
+    /**
+     * Why a wildcard origin fails startup in production. {@link ProductionReadinessCheck} reports
+     * the same text, so there is one message for this rule.
+     */
+    static final String WILDCARD_IN_PRODUCTION =
+            "app.auth.cors.allowed-origins (APP_AUTH_CORS_ALLOWED_ORIGINS) must not contain the"
+                    + " wildcard '*' when the prod profile is active; list the allowed origins"
+                    + " instead";
+
     @Bean
     public CorsConfigurationSource corsConfigurationSource(
             final CorsProperties properties, final Environment environment) {
@@ -44,9 +53,7 @@ public class CorsAllowlistConfiguration {
                         .filter(origin -> !origin.isEmpty())
                         .toList();
         if (production && origins.contains(CorsProperties.WILDCARD)) {
-            throw new IllegalStateException(
-                    "app.auth.cors.allowed-origins must not contain the wildcard '*' when the prod"
-                            + " profile is active; list the allowed origins instead");
+            throw new IllegalStateException(WILDCARD_IN_PRODUCTION);
         }
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(origins);
