@@ -8,24 +8,34 @@ import com.akbo.auth.dao.repository.UserRoleRepository;
 import com.akbo.auth.dto.Role;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.client.userinfo.DefaultOAuth2UserService;
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserRequest;
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserService;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 @ConditionalOnProperty(name = "app.auth.social-login.enabled", havingValue = "true")
 public class FederatedIdentityOAuth2UserService
         implements OAuth2UserService<OAuth2UserRequest, OAuth2User> {
+
+    /** Attribute of the social-login principal that holds the local account's username. */
+    public static final String ACCOUNT_USERNAME_ATTRIBUTE = "account_username";
 
     private final UserRepository userRepository;
     private final UserRoleRepository userRoleRepository;
@@ -61,9 +71,7 @@ public class FederatedIdentityOAuth2UserService
         Optional<User> userOptional = userRepository.findByUsername(email);
 
         if (userOptional.isPresent()) {
-            User user = userOptional.get();
-            user.setAttributes(oAuth2User.getAttributes());
-            return user;
+            return sessionPrincipal(userOptional.get(), oAuth2User.getAttributes());
         } else {
             User newUser = new User();
             newUser.setUsername(email);
@@ -88,8 +96,29 @@ public class FederatedIdentityOAuth2UserService
             newUser.setAuthorities(authorities);
 
             User savedUser = userRepository.save(newUser);
-            savedUser.setAttributes(oAuth2User.getAttributes());
-            return savedUser;
+            return sessionPrincipal(savedUser, oAuth2User.getAttributes());
         }
+    }
+
+    /**
+     * The principal of the social login, kept in the HTTP session (stored in the database). A plain
+     * {@link DefaultOAuth2User} named after the local account, with its roles and the provider's
+     * attributes: unlike the account entity it serializes without the password hash or persistence
+     * state, and stays readable when the entity class changes.
+     */
+    public static OAuth2User sessionPrincipal(
+            final User account, final Map<String, Object> providerAttributes) {
+        final Map<String, Object> attributes = new LinkedHashMap<>(providerAttributes);
+        attributes.put(ACCOUNT_USERNAME_ATTRIBUTE, account.getUsername());
+        final List<GrantedAuthority> authorities =
+                account.getAuthorities() == null
+                        ? List.of()
+                        : account.getAuthorities().stream()
+                                .map(
+                                        authority ->
+                                                new SimpleGrantedAuthority(
+                                                        authority.getAuthority()))
+                                .collect(Collectors.toList());
+        return new DefaultOAuth2User(authorities, attributes, ACCOUNT_USERNAME_ATTRIBUTE);
     }
 }

@@ -17,6 +17,9 @@ import java.io.IOException;
  * password change, before the authorization endpoint can use it. Spring Security's own {@code
  * ConcurrentSessionFilter} runs after the authorization endpoint in the authorization server's
  * filter chain, so it cannot stop a new authorization code being issued on such a session.
+ *
+ * <p>The registry reads the shared session store on every check, so a session expired on one
+ * replica is refused here on any other. Invalidating the session deletes it from the store.
  */
 public class ExpiredLoginSessionFilter extends OncePerRequestFilter {
 

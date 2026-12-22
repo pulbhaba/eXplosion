@@ -109,6 +109,23 @@ so Hibernate does not generate the foreign keys; the migration test adds them to
 generates before comparing it with the migrated one. On H2 (the regular tests) the tables come from
 the entities, without foreign keys.
 
+## V6: login session tables
+
+`V6__spring_session.sql` adds the two Spring Session JDBC tables that hold the hosted-login HTTP
+sessions (#91; see `14_Operations_v1.md`, "Login sessions") and touches no existing table or data:
+
+- `SPRING_SESSION`: one row per session, primary key `PRIMARY_ID`, unique `SESSION_ID`, indexes on
+  `EXPIRY_TIME` (cleanup) and `PRINCIPAL_NAME` (the account's sessions).
+- `SPRING_SESSION_ATTRIBUTES`: one row per attribute, foreign key to `SPRING_SESSION` with
+  `ON DELETE CASCADE`.
+
+The script is Spring Session's MySQL schema with two widenings: `PRINCIPAL_NAME` is
+`varchar(255)` like `users.username` (the script has 100), and `ATTRIBUTE_BYTES` is `MEDIUMBLOB`
+like the V3 columns. The application never creates these tables
+(`spring.session.jdbc.initialize-schema=never`). The migration test lets Spring Session create its
+own script next to the Hibernate schema, applies the same two widenings, and compares the result
+with the migrated schema. The H2 tests run `V6` itself, which H2's MySQL mode accepts.
+
 ## Existing databases and the baseline
 
 Databases created before Flyway (the local Docker Compose stack and production) already contain every

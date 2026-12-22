@@ -186,7 +186,7 @@ class ProxyClientAddressIntegrationTest {
 
         private static String sessionCookie(HttpResponse<String> response) {
             return response.headers().allValues("Set-Cookie").stream()
-                    .filter(cookie -> cookie.startsWith("JSESSIONID="))
+                    .filter(cookie -> cookie.startsWith("SESSION="))
                     .map(cookie -> cookie.substring(0, cookie.indexOf(';')))
                     .findFirst()
                     .orElseThrow();

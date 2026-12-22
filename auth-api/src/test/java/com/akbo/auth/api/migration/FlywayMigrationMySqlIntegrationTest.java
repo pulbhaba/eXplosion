@@ -13,6 +13,11 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextImpl;
+import org.springframework.session.FindByIndexNameSessionRepository;
+import org.springframework.session.Session;
+import org.springframework.session.jdbc.JdbcIndexedSessionRepository;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -71,6 +76,12 @@ class FlywayMigrationMySqlIntegrationTest {
                 + " foreign key (user_id) references users (id) on delete cascade"
     };
 
+    /** What V6__spring_session.sql changes in Spring Session's MySQL schema script. */
+    private static final String[] SESSION_WIDENINGS = {
+        "alter table SPRING_SESSION modify PRINCIPAL_NAME varchar(255)",
+        "alter table SPRING_SESSION_ATTRIBUTES modify ATTRIBUTE_BYTES mediumblob not null"
+    };
+
     /** Base64 of 32 zero bytes: a throwaway MFA encryption key for these tests only. */
     private static final String MFA_TEST_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
@@ -97,6 +108,7 @@ class FlywayMigrationMySqlIntegrationTest {
 
         try (ConfigurableApplicationContext context = startService(database, ALBEDO_ARGS)) {
             assertThat(context.isRunning()).isTrue();
+            assertStoresLoginSessions(context);
         }
 
         final JdbcTemplate jdbc = jdbc(database);
@@ -248,7 +260,8 @@ class FlywayMigrationMySqlIntegrationTest {
                         "--spring.flyway.enabled=false",
                         "--spring.jpa.hibernate.ddl-auto=create",
                         "--spring.sql.init.mode=always",
-                        "--spring.sql.init.schema-locations=" + SAS_SCHEMA_SCRIPTS)) {
+                        "--spring.sql.init.schema-locations=" + SAS_SCHEMA_SCRIPTS,
+                        "--spring.session.jdbc.initialize-schema=always")) {
             assertThat(context.isRunning()).isTrue();
         }
         // The Authorization Server's schema script is database-neutral and declares BLOB; its
@@ -259,10 +272,37 @@ class FlywayMigrationMySqlIntegrationTest {
         // does not create the foreign keys V4 declares. Add them the same way V4 does.
         jdbc(generated).execute(MFA_FOREIGN_KEYS[0]);
         jdbc(generated).execute(MFA_FOREIGN_KEYS[1]);
+        // Spring Session's own MySQL script (not entities) with the two widenings V6 makes
+        for (String widening : SESSION_WIDENINGS) {
+            jdbc(generated).execute(widening);
+        }
 
         assertSameSchema(migrated, generated);
         assertThat(jdbc(migrated).queryForObject("select next_val from user_sequence", Long.class))
                 .isEqualTo(100000L);
+    }
+
+    /** A session with a signed-in context and a large attribute is stored and found again. */
+    private static void assertStoresLoginSessions(final ConfigurableApplicationContext context) {
+        @SuppressWarnings("unchecked")
+        final FindByIndexNameSessionRepository<Session> sessions =
+                (FindByIndexNameSessionRepository<Session>)
+                        (FindByIndexNameSessionRepository<?>)
+                                context.getBean(JdbcIndexedSessionRepository.class);
+        final Session session = sessions.createSession();
+        final String username = "s".repeat(200);
+        session.setAttribute(
+                "SPRING_SECURITY_CONTEXT",
+                new SecurityContextImpl(
+                        UsernamePasswordAuthenticationToken.authenticated(
+                                username, null, List.of())));
+        session.setAttribute("large", new byte[LARGER_THAN_BLOB]);
+        sessions.save(session);
+
+        assertThat(sessions.findByPrincipalName(username)).containsOnlyKeys(session.getId());
+        assertThat((byte[]) sessions.findById(session.getId()).getAttribute("large"))
+                .hasSize(LARGER_THAN_BLOB);
+        sessions.deleteById(session.getId());
     }
 
     private static void assertAuthorizationBlobsAreMediumBlob(final String database) {

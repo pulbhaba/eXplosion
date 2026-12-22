@@ -252,7 +252,7 @@ class MobilePkceIntegrationTest {
         Map<String, Object> tokens =
                 exchange(authorizeAndGetCode(firstDevice, challenge()), VERIFIER, 200);
 
-        assertThat(sessionRegistry.getAllPrincipals().toString(), containsString("mobilesession"));
+        assertThat(sessionRegistry.getAllSessions("mobilesession", false).size(), equalTo(2));
         changePassword((String) tokens.get("access_token"));
 
         // Neither session can complete the authorization-code flow any more
