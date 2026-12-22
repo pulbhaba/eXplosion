@@ -3,6 +3,8 @@ package com.akbo.auth.api.service.impl;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
+import com.akbo.auth.api.config.AuthRolesProperties;
+import com.akbo.auth.api.config.RoleCatalog;
 import com.akbo.auth.dao.entity.User;
 import com.akbo.auth.dao.repository.UserRepository;
 import com.akbo.auth.dto.Role;
@@ -15,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -32,6 +35,8 @@ class UserServiceImplTest {
     @Mock private PasswordEncoder passwordEncoder;
 
     @Mock private ModelMapper modelMapper;
+
+    @Spy private RoleCatalog roleCatalog = new RoleCatalog(new AuthRolesProperties());
 
     @InjectMocks private UserServiceImpl userService;
 

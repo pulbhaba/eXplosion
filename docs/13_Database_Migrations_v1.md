@@ -150,6 +150,15 @@ like the V3 columns. The application never creates these tables
 own script next to the Hibernate schema, applies the same two widenings, and compares the result
 with the migrated schema. The H2 tests run `V6` itself, which H2's MySQL mode accepts.
 
+## V7: roles as strings
+
+`V7__roles_as_strings.sql` changes the role columns from the MySQL `enum('ROLE_ADMIN','ROLE_EDITOR',
+'ROLE_POWER_USER','ROLE_USER')` to `varchar(64)` (#94): `roles.role`, `user_roles.role`,
+`role_update_requests.requested_role` and the `roles_aud`, `user_roles_aud` and `role_update_requests_aud`
+columns. Role names are validated against the configured roles (`app.auth.roles`), so the database no longer
+fixes the set. Stored values are unchanged. The foreign key from `user_roles` to `roles` is dropped while the
+referenced column changes type and recreated under its name. V6 is reserved for another change.
+
 ## Existing databases and the baseline
 
 Databases created before Flyway (the local Docker Compose stack and production) already contain every

@@ -155,6 +155,7 @@ class FlywayMigrationMySqlIntegrationTest {
         assertThat(historyType(database, "4")).containsExactly("SQL");
         assertThat(historyType(database, "5")).containsExactly("SQL");
         assertThat(historyType(database, "6")).containsExactly("SQL");
+        assertThat(historyType(database, "7")).containsExactly("SQL");
         assertNoPendingMigrations(database);
         assertSameSchema(database, migratedReference("reference_dev"));
         assertSubjectsBackfilled(database, 2);
@@ -190,6 +191,7 @@ class FlywayMigrationMySqlIntegrationTest {
         assertThat(historyType(database, "4")).containsExactly("SQL");
         assertThat(historyType(database, "5")).containsExactly("SQL");
         assertThat(historyType(database, "6")).containsExactly("SQL");
+        assertThat(historyType(database, "7")).containsExactly("SQL");
         assertNoPendingMigrations(database);
         assertSameSchema(database, migratedReference("reference_v010"));
         assertSubjectsBackfilled(database, 1);

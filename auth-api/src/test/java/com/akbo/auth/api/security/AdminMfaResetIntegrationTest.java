@@ -238,7 +238,7 @@ class AdminMfaResetIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken));
     }
 
-    private String newUser(final Role... roles) {
+    private String newUser(final String... roles) {
         String username = "mfareset-" + UUID.randomUUID().toString().substring(0, 8);
         UserDto user = new UserDto();
         user.setUsername(username);

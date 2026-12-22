@@ -1,6 +1,8 @@
 package com.akbo.auth.api.cli;
 
+import com.akbo.auth.api.config.AuthRolesProperties;
 import com.akbo.auth.api.config.PasswordHashingProperties;
+import com.akbo.auth.api.config.RoleCatalog;
 import com.akbo.auth.api.security.PasswordHashing;
 import com.akbo.auth.dao.entity.User;
 import com.akbo.auth.dao.repository.UserMfaRecoveryCodeRepository;
@@ -26,7 +28,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
         exclude = {SecurityAutoConfiguration.class, UserDetailsServiceAutoConfiguration.class})
 @EntityScan(basePackageClasses = User.class)
 @EnableJpaRepositories(basePackageClasses = UserRepository.class)
-@EnableConfigurationProperties(PasswordHashingProperties.class)
+@EnableConfigurationProperties({PasswordHashingProperties.class, AuthRolesProperties.class})
 public class AuthCliConfiguration {
 
     /** The same encoder as the service, so passwords set here use the configured algorithm. */
@@ -36,19 +38,26 @@ public class AuthCliConfiguration {
     }
 
     @Bean
+    public RoleCatalog cliRoleCatalog(final AuthRolesProperties roles) {
+        return new RoleCatalog(roles);
+    }
+
+    @Bean
     public LocalUserCommandService localUserCommandService(
             final UserRepository userRepository,
             final UserRoleRepository userRoleRepository,
             final PasswordEncoder passwordEncoder,
             final UserMfaRepository userMfaRepository,
             final UserMfaRecoveryCodeRepository recoveryCodeRepository,
-            final JdbcTemplate jdbcTemplate) {
+            final JdbcTemplate jdbcTemplate,
+            final RoleCatalog roleCatalog) {
         return new LocalUserCommandService(
                 userRepository,
                 userRoleRepository,
                 passwordEncoder,
                 userMfaRepository,
                 recoveryCodeRepository,
-                jdbcTemplate);
+                jdbcTemplate,
+                roleCatalog);
     }
 }

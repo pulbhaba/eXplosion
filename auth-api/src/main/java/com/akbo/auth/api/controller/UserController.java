@@ -117,10 +117,6 @@ public class UserController {
     private static boolean isAdmin(final Authentication authentication) {
         return authentication != null
                 && authentication.getAuthorities().stream()
-                        .anyMatch(
-                                authority ->
-                                        Role.ROLE_ADMIN
-                                                .getRoleName()
-                                                .equals(authority.getAuthority()));
+                        .anyMatch(authority -> Role.ROLE_ADMIN.equals(authority.getAuthority()));
     }
 }

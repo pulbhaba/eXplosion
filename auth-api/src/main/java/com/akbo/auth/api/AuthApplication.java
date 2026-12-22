@@ -2,9 +2,9 @@ package com.akbo.auth.api;
 
 import com.akbo.auth.api.cli.AuthCliLauncher;
 import com.akbo.auth.api.cli.LocalUserCommandParser;
+import com.akbo.auth.api.config.RoleCatalog;
 import com.akbo.auth.dao.entity.UserRole;
 import com.akbo.auth.dao.repository.UserRoleRepository;
-import com.akbo.auth.dto.Role;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -12,8 +12,6 @@ import org.springframework.boot.autoconfigure.domain.EntityScan;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
-
-import java.util.Arrays;
 
 @SpringBootApplication
 @EntityScan(basePackages = {"com.akbo.auth"})
@@ -33,10 +31,10 @@ public class AuthApplication {
     }
 
     @Bean
-    public CommandLineRunner demoData(UserRoleRepository userRoleRepository) {
+    public CommandLineRunner demoData(
+            UserRoleRepository userRoleRepository, RoleCatalog roleCatalog) {
         return args -> {
-            Arrays.stream(Role.values())
-                    .forEach(role -> userRoleRepository.save(new UserRole(role)));
+            roleCatalog.all().forEach(role -> userRoleRepository.save(new UserRole(role.name())));
         };
     }
 }

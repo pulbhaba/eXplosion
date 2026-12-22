@@ -104,7 +104,7 @@ The JWKS endpoint returns one RSA key, and the token request returns an
 `access_token`. Create an admin account with `local-user` as described in
 [Local user administration](16_API_and_Administration_Reference_v1.md#local-user-administration).
 
-On startup, roles from `auth-client`'s `Role` enum are inserted via a `CommandLineRunner` (`AuthApplication`).
+On startup, the configured roles (see [Roles](#roles)) are inserted via a `CommandLineRunner` (`AuthApplication`).
 
 ## Configuration
 
@@ -233,6 +233,45 @@ Albedo command-line (public PKCE) client (`albedo` profile):
   `http://127.0.0.1/callback`)
 - `app.auth.cli.scopes` (env: `APP_AUTH_CLI_SCOPES`, default: `read,write`)
 - Changed values are applied to the stored registration on the next start.
+
+### Roles
+
+`ROLE_ADMIN` and `ROLE_USER` always exist. A deployment adds its own roles, and the roles an account may request,
+with `app.auth.roles[<i>].*`:
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `app.auth.roles[<i>].name` | required | `ROLE_` followed by upper-case letters, digits or underscores, at most 64 characters. |
+| `app.auth.roles[<i>].description` | empty | What the role grants. |
+| `app.auth.roles[<i>].requestable` | `false` | Whether an account may request the role (`POST /user/role-requests`) and an admin may approve it. |
+| `app.auth.roles[<i>].assignable` | `true` | Whether an admin may grant and revoke the role under `/admin/users`. |
+
+An entry named `ROLE_ADMIN` or `ROLE_USER` overrides the description of that core role; it does not remove it.
+Startup fails on a malformed or duplicate name. A role that is not defined is refused with a `400` that lists the
+defined roles, wherever it appears: admin grant, revoke and list filter, role requests, account creation and the
+`local-user` command (which also takes the short form, `reviewer` for `ROLE_REVIEWER`).
+
+```
+app.auth.roles[0].name=ROLE_REVIEWER
+app.auth.roles[0].description=Reviews submissions
+app.auth.roles[0].requestable=true
+```
+
+Stored role names and the `roles` claim of tokens are plain role names, as before. The `albedo` profile defines
+`ROLE_EDITOR` (requestable) and `ROLE_POWER_USER` (reserved: not requestable, not assignable) and the Albedo
+descriptions of `ROLE_ADMIN` and `ROLE_USER`; without it those two Albedo roles do not exist. Accounts that already
+hold a role that is no longer defined keep it in the database and in their tokens, but the role can no longer be
+granted or requested.
+
+The role columns changed from MySQL `enum` to `varchar(64)` in migration `V7__roles_as_strings.sql`; no data changes.
+
+**Migration note for `auth-client` consumers (#94).** `com.akbo.auth.dto.Role` is now a final class of `String`
+constants (`ROLE_ADMIN`, `ROLE_USER`, and the deprecated `ROLE_EDITOR` and `ROLE_POWER_USER`) instead of an enum.
+The DTO fields that held it (`UserDto.roles`, `AccountDto.roles`, `AdminUserDto.roles`,
+`RoleUpdateRequestDto.requestedRole`, `RoleUpdateRequestCreateDto.requestedRole`) are now `String`; their JSON is
+unchanged. Code that used the enum type (`Role.valueOf`, `Role.values()`, `getRoleName()`, `EnumSet<Role>`) must use
+role name strings; `Role.ROLE_ADMIN` and the other constants remain usable as strings. No Albedo service in this
+workspace depended on the enum.
 
 ### Other settings
 
