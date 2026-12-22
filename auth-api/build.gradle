@@ -31,6 +31,8 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
     implementation 'org.springframework.boot:spring-boot-starter-mail'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    // Prometheus scrape format for /actuator/prometheus; version managed by the Boot BOM
+    runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
 
     // Authorization Server version is managed by the Spring Boot BOM
     implementation 'org.springframework.boot:spring-boot-starter-oauth2-authorization-server'

@@ -1,5 +1,7 @@
 package com.akbo.auth.api.service.impl;
 
+import com.akbo.auth.api.metrics.AuthenticationMetrics;
+import com.akbo.auth.api.metrics.AuthenticationMetrics.RevocationSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.AuthenticatedPrincipal;
 import org.springframework.security.core.session.SessionInformation;
@@ -25,14 +27,17 @@ public class CredentialRevocation {
     private final JdbcTemplate jdbcTemplate;
     private final TransactionTemplate transactionTemplate;
     private final SessionRegistry sessionRegistry;
+    private final AuthenticationMetrics metrics;
 
     public CredentialRevocation(
             final JdbcTemplate jdbcTemplate,
             final PlatformTransactionManager transactionManager,
-            final SessionRegistry sessionRegistry) {
+            final SessionRegistry sessionRegistry,
+            final AuthenticationMetrics metrics) {
         this.jdbcTemplate = jdbcTemplate;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.sessionRegistry = sessionRegistry;
+        this.metrics = metrics;
     }
 
     /** What a credential change revoked. */
@@ -58,7 +63,9 @@ public class CredentialRevocation {
                             return jdbcTemplate.update(DELETE_AUTHORIZATIONS_SQL, username);
                         });
         expired += expireLoginSessions(username);
-        return new Result(revoked == null ? 0 : revoked, expired);
+        final int revokedCount = revoked == null ? 0 : revoked;
+        metrics.tokensRevoked(RevocationSource.CREDENTIAL_CHANGE, revokedCount);
+        return new Result(revokedCount, expired);
     }
 
     /** What {@link #changeThenRevoke} returned and revoked. */
@@ -80,9 +87,11 @@ public class CredentialRevocation {
                             return jdbcTemplate.update(DELETE_AUTHORIZATIONS_SQL, username);
                         });
         final int expired = expireLoginSessions(username);
+        final int revokedCount = revoked == null ? 0 : revoked;
+        metrics.tokensRevoked(RevocationSource.CREDENTIAL_CHANGE, revokedCount);
         @SuppressWarnings("unchecked")
         final T result = (T) value[0];
-        return new Outcome<>(result, new Result(revoked == null ? 0 : revoked, expired));
+        return new Outcome<>(result, new Result(revokedCount, expired));
     }
 
     /**

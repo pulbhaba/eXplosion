@@ -10,6 +10,8 @@ import com.akbo.auth.api.security.mfa.MfaSocialLoginSuccessHandler;
 import com.akbo.auth.api.service.UserService;
 import com.akbo.auth.api.service.impl.FederatedIdentityOAuth2UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
+import org.springframework.boot.actuate.health.HealthEndpoint;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -60,9 +62,6 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
-import org.springframework.web.cors.CorsConfiguration;
-import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.time.Clock;
 import java.util.ArrayList;
@@ -176,6 +175,11 @@ public class BasicAuthWebSecurityConfiguration {
                         requests ->
                                 requests.requestMatchers("/public/**", "/login/**", "/oauth2/**")
                                         .permitAll()
+                                        // Health and its probe groups: status only, unless ADMIN
+                                        .requestMatchers(EndpointRequest.to(HealthEndpoint.class))
+                                        .permitAll()
+                                        .requestMatchers(EndpointRequest.toAnyEndpoint())
+                                        .hasRole("ADMIN")
                                         .anyRequest()
                                         .authenticated())
                 .securityContext(
@@ -371,16 +375,5 @@ public class BasicAuthWebSecurityConfiguration {
                     new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT));
         }
         return account;
-    }
-
-    @Bean
-    public CorsConfigurationSource corsConfigurationSource() {
-        CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of("*"));
-        configuration.setAllowedMethods(List.of("*"));
-        configuration.setAllowedHeaders(List.of("*"));
-        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-        source.registerCorsConfiguration("/**", configuration);
-        return source;
     }
 }
