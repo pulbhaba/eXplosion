@@ -23,7 +23,8 @@ This repository is organized as a Gradle multi-module project.
 - Spring Boot 3.5.x, Java 17
 - OAuth2 Authorization Server (`spring-security-oauth2-authorization-server:1.5.x`, managed by the Spring Boot BOM)
 - Bearer-token JSON API under `/user/**` and `/admin/**`; `/public/**` is open
-- Token lifetimes and OAuth2 client registration configurable via properties/env vars
+- OAuth2 clients configured as a list (`app.auth.clients`), with per-client audiences and token lifetimes; the
+  Albedo clients and branding live in the `albedo` profile
 - Optional two-step sign-in (TOTP authenticator apps, single-use recovery codes)
 - Pluggable password reset notification channels (email, SMS, log)
 - CORS enabled and permissive by default (configure for production)
@@ -92,10 +93,11 @@ aligned.
 From the project root, run the API app:
 
 ```
-./gradlew :auth-api:bootRun
+SPRING_PROFILES_ACTIVE=dev,albedo ./gradlew :auth-api:bootRun
 ```
 
-The application starts by default on `http://localhost:8080`.
+The application starts by default on `http://localhost:8080`. The `albedo` profile registers the Albedo OAuth
+clients (see [OAuth clients](#oauth-clients)); without it no client is registered.
 
 This needs a local MySQL server with the `auth` database (see Prerequisites).
 
@@ -119,11 +121,15 @@ docker compose up --build -d
 - Environment variables: `.env.example` lists every setting with development
   defaults, and the infrastructure README describes each one under
   "Local development configuration". For auth-api these are
-  `SPRING_PROFILES_ACTIVE` (default `dev`), `SPRING_DATASOURCE_URL`,
+  `SPRING_PROFILES_ACTIVE`, `SPRING_DATASOURCE_URL`,
   `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `AUTH_HOST_PORT`,
   `AUTH_ISSUER` (passed to auth as `APP_AUTH_ISSUER`), the `APP_AUTH_CLIENT_*`
   web client settings, and the `APP_AUTH_MOBILE_*` and `APP_AUTH_CLI_*` PKCE client settings. They
   map to the properties in [Configuration](#configuration).
+  `SPRING_PROFILES_ACTIVE` must include `albedo` (for example `dev,albedo`):
+  the Albedo clients and branding come from that profile, and the
+  `APP_AUTH_CLIENT_*`, `APP_AUTH_MOBILE_*` and `APP_AUTH_CLI_*` settings only
+  take effect with it.
 - Database initialization: the MySQL container creates the `auth` database on
   its first start and keeps it in the `mysql-data` volume. auth-api waits for
   the MySQL health check, then Flyway creates or upgrades its tables on startup
@@ -242,7 +248,8 @@ non-compliant names.
 
 ## Configuration
 
-Most configuration lives in `auth-api/src/main/resources/application.properties` (and `application-dev.yaml`). You can
+Most configuration lives in `auth-api/src/main/resources/application.properties` (plus `application-dev.yaml` and
+the Albedo-specific `application-albedo.properties`). You can
 override properties via environment variables. Important properties:
 
 Database:
@@ -256,16 +263,117 @@ Database:
 - `spring.flyway.baseline-on-migrate` (default: `true`) and `spring.flyway.baseline-version` (default: `1`): adopt a
   database created before Flyway as version 1
 
-OAuth2 and Client Registration:
+OAuth2:
 
 - `app.auth.issuer` (env: `APP_AUTH_ISSUER`, default: `http://localhost:8080`)
+- `app.auth.access-token-ttl` (env: `APP_AUTH_ACCESS_TOKEN_TTL`, ISO-8601 duration, default: `PT1H`): access token
+  lifetime of clients that set none
+- `app.auth.refresh-token-ttl` (env: `APP_AUTH_REFRESH_TOKEN_TTL`, ISO-8601 duration, default: `PT12H`): refresh
+  token lifetime of clients that set none
+
+### OAuth clients
+
+Clients are configured as a list, `app.auth.clients[<i>].*` (in properties files, or as environment variables such
+as `APP_AUTH_CLIENTS_0_CLIENT_ID`). Nothing is configured by default, so a deployment without client configuration
+registers no client. Each entry has:
+
+| Key | Meaning |
+|-----|---------|
+| `client-id` | Required, unique. Also the registration id of a client created from configuration. |
+| `type` | `confidential` (default): authenticates with `client_secret_basic` or `client_secret_post`, refresh tokens are reused. `public`: no secret (`none`), refresh tokens rotate on every use. |
+| `secret` | Required for a confidential client, not allowed for a public one. Pass it from the environment; it is stored hashed. |
+| `grant-types` | Required, comma separated: `authorization_code`, `refresh_token`, `client_credentials`, `password`. Public clients may use only `authorization_code` and `refresh_token`. |
+| `redirect-uris` | Comma separated; required with `authorization_code`. A loopback IP literal (`http://127.0.0.1/...`, `http://[::1]/...`) matches any port (RFC 8252 section 7.3). |
+| `post-logout-redirect-uris` | Comma separated. |
+| `scopes` | Comma separated. |
+| `audiences` | Comma separated `aud` values of the client's access tokens. Empty: the client id alone. |
+| `require-pkce` | Default `true` for public clients (which cannot turn it off) and `false` for confidential ones. |
+| `require-consent` | Default `false`. |
+| `access-token-ttl`, `refresh-token-ttl` | Durations; default to the global `app.auth.access-token-ttl` and `app.auth.refresh-token-ttl`. |
+
+At startup every configured client is created when missing and updated in place when its registration differs from
+the configuration: it keeps its registration id, and its stored secret hash while the configured secret matches it.
+Registrations that are not configured are left in the database untouched. An invalid entry fails startup with a
+message naming it.
+
+```
+app.auth.clients[0].client-id=web
+app.auth.clients[0].type=confidential
+app.auth.clients[0].secret=${WEB_CLIENT_SECRET}
+app.auth.clients[0].grant-types=authorization_code,refresh_token
+app.auth.clients[0].redirect-uris=https://app.example.com/callback
+app.auth.clients[0].scopes=read,write
+app.auth.clients[0].audiences=api.example.com
+```
+
+### Albedo profile
+
+`application-albedo.properties` holds everything specific to Albedo. Activate it next to the environment profile,
+for example `SPRING_PROFILES_ACTIVE=dev,albedo` or `prod,albedo`. It configures the three Albedo clients below, the
+MFA issuer `Albedo`, the password-reset subject `Albedo Auth Password Reset`, and the Albedo banner. The existing
+environment variables keep their meaning under it:
+
 - `app.auth.client-id` (env: `APP_AUTH_CLIENT_ID`, default: `albedo-client`)
-- `app.auth.client-secret` (env: `APP_AUTH_CLIENT_SECRET`, default: `albedo-secret`)
+- `app.auth.client-secret` (env: `APP_AUTH_CLIENT_SECRET`): required. Only the `dev` profile falls back to the
+  development secret `albedo-secret` (`app.auth.albedo.dev-client-secret`); without the variable and outside `dev`,
+  startup fails with "a confidential client requires a secret", so a stored secret is never replaced by the
+  public development one.
 - `app.auth.client-scopes` (env: `APP_AUTH_CLIENT_SCOPES`, default: `openid,profile,read,write`)
 - `app.auth.client-redirect-uri` (env: `APP_AUTH_CLIENT_REDIRECT_URI`, default:
   `http://127.0.0.1:8080/login/oauth2/code/albedo-client`)
-- `app.auth.access-token-ttl` (env: `APP_AUTH_ACCESS_TOKEN_TTL`, ISO-8601 duration, default: `PT1H`)
-- `app.auth.refresh-token-ttl` (env: `APP_AUTH_REFRESH_TOKEN_TTL`, ISO-8601 duration, default: `PT12H`)
+- `app.auth.mobile.*` and `app.auth.cli.*` (env: `APP_AUTH_MOBILE_*`, `APP_AUTH_CLI_*`), described below.
+
+Each Albedo client's access tokens carry its own client id as `aud`, as before clients were configured. A key of the
+list can also be overridden directly, for example `APP_AUTH_CLIENTS_0_AUDIENCES` for the web client.
+
+Albedo web client (`albedo-client`): confidential, grants `client_credentials`, `password`, `refresh_token` and
+`authorization_code`, refresh tokens reused, no PKCE requirement, no consent screen.
+
+Albedo mobile (public PKCE) client (`albedo` profile):
+
+- A second client, `albedo-mobile`, is registered on startup. It is a public client (no secret) that
+  must use Authorization Code + PKCE (`S256`) and may use only the `authorization_code` and `refresh_token` grants.
+  It cannot use the password or client-credentials grants. The existing `albedo-client` is unchanged.
+- Users sign in on the hosted `/login` form (CSRF-protected, subject to account lockout and rate limiting) when
+  the app opens `/oauth2/authorize` in the system browser.
+- Refresh tokens rotate on every use; the old token stops working. A refresh token alone (plus the `client_id`)
+  refreshes or revokes (`POST /oauth2/revoke`) for this client, so the apps must keep it in secure storage.
+- Access tokens carry the same `roles` claim as the password grant. OIDC is not enabled, so request the `read`
+  and `write` scopes, not `openid`.
+- Signing out of an app (`POST /user/logout`) revokes its tokens but cannot end the browser's hosted login session:
+  it is a bearer-token API call, and the session lives in a cookie of the browser the app opened (Android Custom Tabs
+  share it with the user's browser). The next authorization request would sign the same user in silently. After a
+  sign-out, or to switch accounts, the app adds `prompt=login` to the authorization request (see
+  [Authorization request parameters](#authorization-request-parameters)).
+- `app.auth.mobile.client-id` (env: `APP_AUTH_MOBILE_CLIENT_ID`, default: `albedo-mobile`)
+- `app.auth.mobile.redirect-uris` (env: `APP_AUTH_MOBILE_REDIRECT_URIS`, comma separated, default:
+  `org.akbo.albedo.novels:/oauth2redirect`)
+- `app.auth.mobile.scopes` (env: `APP_AUTH_MOBILE_SCOPES`, default: `read,write`)
+- Changed values are applied to the stored registration on the next start.
+- `POST /login` and `POST /login/mfa` are each rate limited per client IP like the public endpoints below.
+
+Albedo command-line (public PKCE) client (`albedo` profile):
+
+- A third client, `albedo-cli`, is registered on startup, for the `albedo-cli` command-line tool. It
+  has the same settings as `albedo-mobile`: public (no secret), Authorization Code + PKCE (`S256`) required,
+  `authorization_code` and `refresh_token` grants only, rotating refresh tokens, no consent screen, and the shared
+  token lifetimes.
+- The tool opens `/oauth2/authorize` in the browser and receives the code on a loopback redirect,
+  `http://127.0.0.1:<port>/callback`, on a port it picks at run time. For a registered loopback IP literal
+  (`127.0.0.1` or `[::1]`) the port of the requested redirect URI is ignored (RFC 8252 section 7.3), so the one
+  registered URI `http://127.0.0.1/callback` covers every port. Scheme, host, path and query must still match:
+  `localhost`, other addresses, `https` and other paths are rejected. `prompt=login` and `prompt=none` work with
+  these redirect URIs too.
+- The code exchange, refresh and `POST /oauth2/revoke` send only `client_id` (plus `code_verifier` for the code
+  exchange). Access tokens carry `aud=albedo-cli`, `roles` and `name`, so a resource server that should accept
+  them must list `albedo-cli` among its audiences.
+- `app.auth.cli.client-id` (env: `APP_AUTH_CLI_CLIENT_ID`, default: `albedo-cli`)
+- `app.auth.cli.redirect-uris` (env: `APP_AUTH_CLI_REDIRECT_URIS`, comma separated, default:
+  `http://127.0.0.1/callback`)
+- `app.auth.cli.scopes` (env: `APP_AUTH_CLI_SCOPES`, default: `read,write`)
+- Changed values are applied to the stored registration on the next start.
+
+### Other settings
 
 JWT signing key:
 
@@ -297,60 +405,14 @@ Multi-factor authentication (TOTP):
   back, in `dev` and `test` only, to a publicly known development key, with a warning.
 - Back the key up with the database and keep it out of version control. Changing or losing it makes every stored
   secret unreadable: users with MFA can then not sign in until an operator runs `local-user mfa-reset` for them.
-- `app.auth.mfa.issuer` (env: `APP_AUTH_MFA_ISSUER`, default: `Albedo`): the name authenticator apps show next to
-  the account.
-
-Mobile (public PKCE) client:
-
-- A second client, `albedo-mobile`, is registered on startup when absent. It is a public client (no secret) that
-  must use Authorization Code + PKCE (`S256`) and may use only the `authorization_code` and `refresh_token` grants.
-  It cannot use the password or client-credentials grants. The existing `albedo-client` is unchanged.
-- Users sign in on the hosted `/login` form (CSRF-protected, subject to account lockout and rate limiting) when
-  the app opens `/oauth2/authorize` in the system browser.
-- Refresh tokens rotate on every use; the old token stops working. A refresh token alone (plus the `client_id`)
-  refreshes or revokes (`POST /oauth2/revoke`) for this client, so the apps must keep it in secure storage.
-- Access tokens carry the same `roles` claim as the password grant. OIDC is not enabled, so request the `read`
-  and `write` scopes, not `openid`.
-- Signing out of an app (`POST /user/logout`) revokes its tokens but cannot end the browser's hosted login session:
-  it is a bearer-token API call, and the session lives in a cookie of the browser the app opened (Android Custom Tabs
-  share it with the user's browser). The next authorization request would sign the same user in silently. After a
-  sign-out, or to switch accounts, the app adds `prompt=login` to the authorization request (see
-  [Authorization request parameters](#authorization-request-parameters)).
-- `app.auth.mobile.client-id` (env: `APP_AUTH_MOBILE_CLIENT_ID`, default: `albedo-mobile`)
-- `app.auth.mobile.redirect-uris` (env: `APP_AUTH_MOBILE_REDIRECT_URIS`, comma separated, default:
-  `org.akbo.albedo.novels:/oauth2redirect`)
-- `app.auth.mobile.scopes` (env: `APP_AUTH_MOBILE_SCOPES`, default: `read,write`)
-- Registration only happens when the client is absent, so changing these values on an existing database requires
-  updating or deleting the stored `oauth2_registered_client` row.
-- `POST /login` and `POST /login/mfa` are each rate limited per client IP like the public endpoints below.
-
-Command-line (public PKCE) client:
-
-- A third client, `albedo-cli`, is registered on startup when absent, for the `albedo-cli` command-line tool. It
-  has the same settings as `albedo-mobile`: public (no secret), Authorization Code + PKCE (`S256`) required,
-  `authorization_code` and `refresh_token` grants only, rotating refresh tokens, no consent screen, and the shared
-  token lifetimes.
-- The tool opens `/oauth2/authorize` in the browser and receives the code on a loopback redirect,
-  `http://127.0.0.1:<port>/callback`, on a port it picks at run time. For a registered loopback IP literal
-  (`127.0.0.1` or `[::1]`) the port of the requested redirect URI is ignored (RFC 8252 section 7.3), so the one
-  registered URI `http://127.0.0.1/callback` covers every port. Scheme, host, path and query must still match:
-  `localhost`, other addresses, `https` and other paths are rejected. `prompt=login` and `prompt=none` work with
-  these redirect URIs too.
-- The code exchange, refresh and `POST /oauth2/revoke` send only `client_id` (plus `code_verifier` for the code
-  exchange). Access tokens carry `aud=albedo-cli`, `roles` and `name`, so a resource server that should accept
-  them must list `albedo-cli` among its audiences.
-- `app.auth.cli.client-id` (env: `APP_AUTH_CLI_CLIENT_ID`, default: `albedo-cli`)
-- `app.auth.cli.redirect-uris` (env: `APP_AUTH_CLI_REDIRECT_URIS`, comma separated, default:
-  `http://127.0.0.1/callback`)
-- `app.auth.cli.scopes` (env: `APP_AUTH_CLI_SCOPES`, default: `read,write`)
-- Registration only happens when the client is absent, so changing these values on an existing database requires
-  updating or deleting the stored `oauth2_registered_client` row.
+- `app.auth.mfa.issuer` (env: `APP_AUTH_MFA_ISSUER`, default: `Auth`, `Albedo` with the `albedo` profile): the name
+  authenticator apps show next to the account.
 
 Notifications (Password Reset):
 
 - `notification.email.enabled` (default: `false`)
 - `notification.email.from-address` (env: `MAIL_FROM_ADDRESS`)
-- `notification.email.subject` (default: `Albedo Auth Password Reset`)
+- `notification.email.subject` (default: `Password Reset`, `Albedo Auth Password Reset` with the `albedo` profile)
 - `notification.email.reset-url` (env: `PASSWORD_RESET_URL`, base URL that receives the token param)
 - `notification.sms.enabled` (default: `false`)
 - Spring Mail properties are present but commented; configure `spring.mail.*` and set `notification.email.enabled=true`
@@ -646,7 +708,8 @@ Run tests (if present):
 ./gradlew test
 ```
 
-The suite runs on H2. `FlywayMigrationMySqlIntegrationTest` also starts a MySQL 8.0 container with Testcontainers to
+The suite runs on H2. `application-test.properties` activates the `albedo` profile, since most integration tests
+use the Albedo clients; `ConfiguredClientsIntegrationTest` runs without it. `FlywayMigrationMySqlIntegrationTest` also starts a MySQL 8.0 container with Testcontainers to
 test the migrations; it is skipped when no Docker daemon is available.
 
 ## Deployment
@@ -659,9 +722,12 @@ test the migrations; it is skipped when no Docker daemon is available.
 
 The jar will be in `auth-api/build/java/libs/` (custom `buildDir` is set to `build/java`).
 
-- Configure environment variables for the target environment (database, issuer, OAuth2 client, JWT signing key, mail)
-  and start the app with your process manager/container. Every profile except `dev` requires
+- Configure environment variables for the target environment (database, issuer, OAuth2 clients, JWT signing key,
+  mail) and start the app with your process manager/container. Every profile except `dev` requires
   `AUTH_JWT_RSA_PRIVATE_KEY_FILE` or `AUTH_JWT_RSA_PRIVATE_KEY`.
+- Albedo deployments activate the `albedo` profile next to the environment profile (for example
+  `SPRING_PROFILES_ACTIVE=prod,albedo`) and set `APP_AUTH_CLIENT_SECRET`; without the profile no client is
+  registered. See [Albedo profile](#albedo-profile).
 
 ## Documentation
 

@@ -81,6 +81,11 @@ class FlywayMigrationMySqlIntegrationTest {
     private static final MySQLContainer<?> MYSQL =
             new MySQLContainer<>("mysql:8.0").withUsername("root").withPassword("test");
 
+    // The albedo profile outside dev has no development secret: the deployment supplies one
+    private static final String[] ALBEDO_ARGS = {
+        "--spring.profiles.active=albedo", "--app.auth.client-secret=migration-test-secret"
+    };
+
     static boolean dockerAvailableOrCi() {
         return "true".equalsIgnoreCase(System.getenv("CI"))
                 || DockerClientFactory.instance().isDockerAvailable();
@@ -90,7 +95,7 @@ class FlywayMigrationMySqlIntegrationTest {
     void emptyDatabase_runsEveryMigrationAndPassesValidation() {
         final String database = createDatabase("fresh");
 
-        try (ConfigurableApplicationContext context = startService(database)) {
+        try (ConfigurableApplicationContext context = startService(database, ALBEDO_ARGS)) {
             assertThat(context.isRunning()).isTrue();
         }
 
@@ -100,10 +105,22 @@ class FlywayMigrationMySqlIntegrationTest {
         assertAuthorizationBlobsAreMediumBlob(database);
         assertStoresAttributesLargerThanBlob(database);
         assertThat(jdbc.queryForObject("select count(*) from roles", Integer.class)).isEqualTo(4);
-        assertThat(
-                        jdbc.queryForObject(
-                                "select count(*) from oauth2_registered_client", Integer.class))
-                .isPositive();
+        final String clientsQuery =
+                "select id, client_id, client_id_issued_at, client_secret, client_settings,"
+                        + " token_settings from oauth2_registered_client order by id";
+        final List<Map<String, Object>> clients = jdbc.queryForList(clientsQuery);
+        assertThat(clients)
+                .extracting(row -> row.get("id") + "=" + row.get("client_id"))
+                .containsExactly(
+                        "albedo-cli=albedo-cli",
+                        "albedo-client=albedo-client",
+                        "albedo-mobile=albedo-mobile");
+
+        // A restart with unchanged configuration leaves the stored clients as they are
+        try (ConfigurableApplicationContext context = startService(database, ALBEDO_ARGS)) {
+            assertThat(context.isRunning()).isTrue();
+        }
+        assertThat(jdbc.queryForList(clientsQuery)).isEqualTo(clients);
     }
 
     @Test
