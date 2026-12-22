@@ -143,7 +143,7 @@ class FlywayMigrationMySqlIntegrationTest {
         jdbc(database)
                 .update(
                         "insert into users (id, username, display_name, failed_login_attempts)"
-                                + " values (42, 'kept', 'Pen', 0)");
+                                + " values (42, 'kept', 'Pen', 0), (43, 'kept-too', null, 0)");
         insertAuthorization(database);
 
         try (ConfigurableApplicationContext context = startService(database)) {
@@ -153,8 +153,11 @@ class FlywayMigrationMySqlIntegrationTest {
         assertThat(historyType(database, "1")).containsExactly("BASELINE");
         assertThat(historyType(database, "3")).containsExactly("SQL");
         assertThat(historyType(database, "4")).containsExactly("SQL");
+        assertThat(historyType(database, "5")).containsExactly("SQL");
+        assertThat(historyType(database, "6")).containsExactly("SQL");
         assertNoPendingMigrations(database);
         assertSameSchema(database, migratedReference("reference_dev"));
+        assertSubjectsBackfilled(database, 2);
         assertAuthorizationBlobsAreMediumBlob(database);
         assertAuthorizationKept(database);
         assertStoresAttributesLargerThanBlob(database);
@@ -185,8 +188,11 @@ class FlywayMigrationMySqlIntegrationTest {
         assertThat(historyType(database, "2")).containsExactly("SQL");
         assertThat(historyType(database, "3")).containsExactly("SQL");
         assertThat(historyType(database, "4")).containsExactly("SQL");
+        assertThat(historyType(database, "5")).containsExactly("SQL");
+        assertThat(historyType(database, "6")).containsExactly("SQL");
         assertNoPendingMigrations(database);
         assertSameSchema(database, migratedReference("reference_v010"));
+        assertSubjectsBackfilled(database, 1);
         assertAuthorizationBlobsAreMediumBlob(database);
         assertAuthorizationKept(database);
         assertThat(
@@ -211,8 +217,8 @@ class FlywayMigrationMySqlIntegrationTest {
             for (int id = 1; id <= accounts; id++) {
                 jdbc(database)
                         .update(
-                                "insert into users (id, username, password, failed_login_attempts)"
-                                        + " values (?, ?, '{noop}unused', 0)",
+                                "insert into users (id, username, password, failed_login_attempts,"
+                                        + " subject) values (?, ?, '{noop}unused', 0, uuid())",
                                 id,
                                 "racer" + id);
             }
@@ -303,6 +309,42 @@ class FlywayMigrationMySqlIntegrationTest {
         assertThat((byte[]) sessions.findById(session.getId()).getAttribute("large"))
                 .hasSize(LARGER_THAN_BLOB);
         sessions.deleteById(session.getId());
+    }
+
+    /**
+     * Every account that existed before V5 has a subject: a distinct random (version 4) UUID, and
+     * the column is unique and required.
+     */
+    private static void assertSubjectsBackfilled(final String database, final int accounts) {
+        final JdbcTemplate jdbc = jdbc(database);
+        final List<String> subjects =
+                jdbc.queryForList("select subject from users order by id", String.class);
+        assertThat(subjects)
+                .hasSize(accounts)
+                .doesNotHaveDuplicates()
+                .allSatisfy(
+                        subject ->
+                                assertThat(subject)
+                                        .matches(
+                                                "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}"
+                                                        + "-[89ab][0-9a-f]{3}-[0-9a-f]{12}"));
+        assertThat(
+                        jdbc.queryForObject(
+                                "select is_nullable from information_schema.columns"
+                                        + " where table_schema = ? and table_name = 'users'"
+                                        + " and column_name = 'subject'",
+                                String.class,
+                                database))
+                .isEqualTo("NO");
+        assertThat(
+                        jdbc.queryForObject(
+                                "select count(*) from information_schema.statistics"
+                                        + " where table_schema = ? and table_name = 'users'"
+                                        + " and index_name = 'uk_users_subject'"
+                                        + " and non_unique = 0",
+                                Integer.class,
+                                database))
+                .isEqualTo(1);
     }
 
     private static void assertAuthorizationBlobsAreMediumBlob(final String database) {

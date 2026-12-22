@@ -1,6 +1,7 @@
 package com.akbo.auth.api.config;
 
 import static org.springframework.security.config.Customizer.withDefaults;
+import com.akbo.auth.api.oauth.AccountJwtAuthenticationConverter;
 import com.akbo.auth.api.oauth.AccountNameClaim;
 import com.akbo.auth.api.security.mfa.MfaCodeVerifier;
 import com.akbo.auth.api.security.mfa.MfaEnforcingAuthenticationProvider;
@@ -9,6 +10,7 @@ import com.akbo.auth.api.security.mfa.MfaLoginFilter;
 import com.akbo.auth.api.security.mfa.MfaSocialLoginSuccessHandler;
 import com.akbo.auth.api.service.UserService;
 import com.akbo.auth.api.service.impl.FederatedIdentityOAuth2UserService;
+import com.akbo.auth.dao.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
 import org.springframework.boot.actuate.health.HealthEndpoint;
@@ -87,7 +89,9 @@ public class BasicAuthWebSecurityConfiguration {
     @Bean
     @Order(Ordered.HIGHEST_PRECEDENCE + 1)
     public SecurityFilterChain apiFilterChain(
-            final HttpSecurity http, final RegisteredClientRepository registeredClientRepository)
+            final HttpSecurity http,
+            final RegisteredClientRepository registeredClientRepository,
+            final AccountJwtAuthenticationConverter accountJwtAuthenticationConverter)
             throws Exception {
         http.securityMatcher("/admin/**", "/user/**")
                 .authorizeHttpRequests(
@@ -105,7 +109,7 @@ public class BasicAuthWebSecurityConfiguration {
                                 oauth2.jwt(
                                         jwt ->
                                                 jwt.jwtAuthenticationConverter(
-                                                        jwtAuthenticationConverter())));
+                                                        accountJwtAuthenticationConverter)));
         return http.build();
     }
 
@@ -135,7 +139,8 @@ public class BasicAuthWebSecurityConfiguration {
             MfaCodeVerifier mfaCodeVerifier,
             Clock clock,
             PasswordEncoder passwordEncoder,
-            UserDetailsPasswordService passwordUpgrades)
+            UserDetailsPasswordService passwordUpgrades,
+            AccountJwtAuthenticationConverter accountJwtAuthenticationConverter)
             throws Exception {
         // Form login and HTTP Basic authenticate through the chain's own manager (which also
         // carries the JWT resource-server provider), so register the user lookup on the chain. The
@@ -218,7 +223,7 @@ public class BasicAuthWebSecurityConfiguration {
                                 oauth2.jwt(
                                         jwt ->
                                                 jwt.jwtAuthenticationConverter(
-                                                        jwtAuthenticationConverter())));
+                                                        accountJwtAuthenticationConverter)));
 
         if (socialLoginProperties.isEnabled()) {
             try {
@@ -267,6 +272,17 @@ public class BasicAuthWebSecurityConfiguration {
         JwtAuthenticationConverter jwtAuthenticationConverter = new JwtAuthenticationConverter();
         jwtAuthenticationConverter.setJwtGrantedAuthoritiesConverter(authoritiesConverter);
         return jwtAuthenticationConverter;
+    }
+
+    /**
+     * Names a bearer-token caller after its account's current username, finding the account by its
+     * immutable subject when the token carries an opaque one, with the authorities of {@link
+     * #jwtAuthenticationConverter()}.
+     */
+    @Bean
+    public AccountJwtAuthenticationConverter accountJwtAuthenticationConverter(
+            final UserRepository userRepository) {
+        return new AccountJwtAuthenticationConverter(jwtAuthenticationConverter(), userRepository);
     }
 
     /**

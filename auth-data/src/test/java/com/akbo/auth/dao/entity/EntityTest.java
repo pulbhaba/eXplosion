@@ -34,6 +34,22 @@ class EntityTest {
     }
 
     @Test
+    void subject_isAssignedOnceOnFirstSave() {
+        User user = new User();
+        assertNull(user.getSubject());
+
+        user.assignSubject();
+        String subject = user.getSubject();
+        assertEquals(4, java.util.UUID.fromString(subject).version());
+        user.assignSubject();
+        assertEquals(subject, user.getSubject());
+
+        User other = new User();
+        other.assignSubject();
+        assertNotEquals(subject, other.getSubject());
+    }
+
+    @Test
     void testUserEntity() {
         User user = new User();
         user.setId(1L);

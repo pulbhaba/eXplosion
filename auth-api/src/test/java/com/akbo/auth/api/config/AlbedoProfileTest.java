@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.akbo.auth.api.config.ConfiguredClientProvisionerTest.FakeRepository;
 import com.akbo.auth.api.oauth.ClientAudiences;
+import com.akbo.auth.api.oauth.ClientSubjects;
+import com.akbo.auth.api.oauth.ClientSubjects.SubjectType;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.env.PropertiesPropertySourceLoader;
@@ -245,6 +247,10 @@ class AlbedoProfileTest {
         // framework gave tokens of the legacy registration
         Map<String, Object> settings = new HashMap<>(actual.getClientSettings().getSettings());
         assertThat(settings.remove(ClientAudiences.SETTING)).isEqualTo(legacy.getClientId());
+        // and the subject type, which keeps the username as sub, as the legacy registration did
+        assertThat(settings.remove(ClientSubjects.SETTING)).isEqualTo("username");
+        assertThat(ClientSubjects.of(actual)).isEqualTo(SubjectType.USERNAME);
+        assertThat(ClientSubjects.of(legacy)).isEqualTo(SubjectType.USERNAME);
         assertThat(settings).isEqualTo(legacy.getClientSettings().getSettings());
         assertThat(ClientAudiences.of(actual)).containsExactly(legacy.getClientId());
         assertThat(ClientAudiences.of(legacy)).containsExactly(legacy.getClientId());

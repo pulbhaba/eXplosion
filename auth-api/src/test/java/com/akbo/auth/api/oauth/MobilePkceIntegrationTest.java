@@ -125,6 +125,9 @@ class MobilePkceIntegrationTest {
         assertThat(jwt.getClaimAsStringList("roles"), hasItem("ROLE_USER"));
         // No display name is set, so the name claim falls back to the username
         assertThat(jwt.getClaimAsString("name"), equalTo("mobileuser"));
+        // The albedo profile keeps the username as sub
+        assertThat(jwt.getSubject(), equalTo("mobileuser"));
+        assertThat(jwt.getClaimAsString("preferred_username"), equalTo("mobileuser"));
     }
 
     @Test

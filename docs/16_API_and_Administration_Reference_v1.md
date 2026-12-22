@@ -24,7 +24,8 @@ of eXplosion. The [README](../README.md) has an overview.
 - Wrong codes count toward the account lockout like wrong passwords, and `POST /login/mfa` is rate limited per client
   IP. A code is accepted only once (replay protection). Enabling MFA revokes the account's refresh tokens and login
   sessions. Details are in [`07_Security_Considerations_v1.md`](07_Security_Considerations_v1.md).
-- CORS is enabled with `*` for origins, headers, and methods by default. Harden this for production.
+- CORS allows only the origins in `APP_AUTH_CORS_ALLOWED_ORIGINS` (empty by default: no other origin); a wildcard is
+  refused under `prod`. See [`07_Security_Considerations_v1.md`](07_Security_Considerations_v1.md#cross-origin-requests-cors).
 
 ## REST Endpoints (selected)
 
@@ -38,7 +39,7 @@ Public (no auth):
 User (any authenticated account):
 
 - `GET /user/{username}` — Fetch an account record (`UserDto`); the account itself or `ROLE_ADMIN` only
-- `GET /user/me` — The caller's own account (`AccountDto`, including `displayName`)
+- `GET /user/me` — The caller's own account (`AccountDto`, including `displayName` and the immutable `subject`)
 - `PATCH /user/me` — Update `displayName`, `firstName`, `lastName` or `emailAddress` (`409` if the email is taken)
 - `PUT /user/me/password` — Change the password with `{currentPassword, newPassword}`; revokes all refresh tokens
 - `GET /user/me/mfa` — Two-step sign-in status: `{enabled, enabledAt, recoveryCodesRemaining}`
@@ -75,7 +76,8 @@ Admin (`ROLE_ADMIN` only):
   `409` when the account has neither two-step sign-in nor a pending setup, or is the administrator's own (which goes
   through the self-service disable). The user then signs in with the password alone and can set it up again
 
-`AdminUserDto` includes `mfaEnabled` (two-step sign-in on) and `locked` (failed-login lockout in force).
+`AdminUserDto` includes `mfaEnabled` (two-step sign-in on), `locked` (failed-login lockout in force) and `subject`
+(the account's immutable opaque subject).
 
 The last enabled `ROLE_ADMIN` account cannot be disabled or lose `ROLE_ADMIN` (`409`). Request and response details
 are in [`04_Roles_and_Permissions_v1.md`](04_Roles_and_Permissions_v1.md).
@@ -304,7 +306,7 @@ non-compliant names.
 
 ## Development Notes
 
-- Default password encoder: `BCryptPasswordEncoder(8)`
+- Password hashing: Argon2id by default (`app.auth.password-hashing.*`); older bcrypt hashes are upgraded on sign-in. See [`07_Security_Considerations_v1.md`](07_Security_Considerations_v1.md#password-storage).
 - Model mapping via `org.modelmapper:modelmapper`
 - ID encoding utilities via `org.sqids:sqids`
 - Logging level defaults to INFO; tweak via `logging.level.*` in properties

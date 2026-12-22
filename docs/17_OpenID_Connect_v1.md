@@ -49,7 +49,8 @@ request that included `openid`. Send a `nonce` on the authorization request and 
 | Claim | Value |
 | --- | --- |
 | `iss` | The configured issuer. |
-| `sub` | The account's username, the same as the access token's `sub`. |
+| `sub` | The account's subject or username, by the client's `subject-type` (see [Subject](05_JWT_Token_Generation_v1.md#subject)); the same as the access token's and userinfo's `sub`. |
+| `preferred_username` | The account's username, whatever the subject type. |
 | `aud` | The client id only. The client's configured `audiences` apply to access tokens, not ID tokens. |
 | `azp` | The client id. |
 | `iat`, `exp` | Issue and expiry time. |
@@ -79,7 +80,7 @@ The claims are read from the account as it is stored now, and only those of the 
 
 | Scope | Claims |
 | --- | --- |
-| `openid` | `sub` (the username). |
+| `openid` | `sub`: the account's subject for a client with the default `opaque` subject type, its username for a `username` client; always equal to the ID token's `sub`. |
 | `profile` | `name` (the display name, or the username when none is set, as in the access token's `name`), `preferred_username` (the username), and `given_name` and `family_name` when set. |
 | `email` | `email` and `email_verified`, when the account has an address. |
 
@@ -109,13 +110,16 @@ GET /connect/logout?id_token_hint=<id_token>
   `post-logout-redirect-uris`; any other value is refused with `400 invalid_request` and no redirect, so the
   endpoint cannot be used as an open redirect. Without it the browser is sent to `/`.
 - `state` is returned unchanged on the redirect.
-- When the browser's session belongs to the ID token's subject and session (`sid`), that session is invalidated.
+- When the browser's session belongs to the ID token's account and session (`sid`), that session is invalidated.
+  This works for both subject types.
 
 End-session ends the hosted-login session only. Tokens already issued stay valid until they expire; revoke a
 refresh token with `POST /oauth2/revoke` or call `POST /user/logout` to revoke the access token as well.
 
 ## Albedo profile
 
-Under the `albedo` profile only `albedo-client` is registered with `openid` (and `profile`), and no Albedo client
+The Albedo clients use `subject-type=username`, so their ID tokens, access tokens and userinfo keep the username as
+`sub`; see the [migration path](05_JWT_Token_Generation_v1.md#migration-path-for-existing-subjects) for moving a
+client to the opaque subject. Under the `albedo` profile only `albedo-client` is registered with `openid` (and `profile`), and no Albedo client
 has post-logout redirect URIs, so its end-session requests can only redirect to `/`. Add
 `app.auth.clients[<i>].post-logout-redirect-uris` to a client before using end-session from it.

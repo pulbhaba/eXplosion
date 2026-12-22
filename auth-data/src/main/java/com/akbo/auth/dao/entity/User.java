@@ -1,6 +1,7 @@
 package com.akbo.auth.dao.entity;
 
 import jakarta.persistence.*;
+import lombok.AccessLevel;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
@@ -13,15 +14,38 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 @Setter
 @Entity
 @Audited(withModifiedFlag = true)
 @Table(
         name = "users",
-        uniqueConstraints = {@UniqueConstraint(columnNames = {"username"})})
+        uniqueConstraints = {
+            @UniqueConstraint(columnNames = {"username"}),
+            @UniqueConstraint(
+                    name = User.SUBJECT_CONSTRAINT,
+                    columnNames = {"subject"})
+        })
 @EqualsAndHashCode(callSuper = true)
 public class User extends AbstractEntity implements UserDetails, OAuth2User {
+
+    /** Name of the unique constraint on {@code subject}, the same in the V5 migration. */
+    public static final String SUBJECT_CONSTRAINT = "uk_users_subject";
+
+    /** Length of {@link #subject}: a UUID in its 36-character text form. */
+    public static final int SUBJECT_LENGTH = 36;
+
+    /**
+     * The account's immutable, opaque public identifier: a random UUID assigned when the account is
+     * first stored, never changed and never reused. Tokens of clients with the {@code opaque}
+     * subject type carry it as {@code sub}. Unlike the username, display name and email address, it
+     * is not an editable attribute, so it has no setter.
+     */
+    @Getter
+    @Setter(AccessLevel.NONE)
+    @Column(nullable = false, updatable = false, length = SUBJECT_LENGTH)
+    private String subject;
 
     @Getter private String username;
     @Getter private String password;
@@ -65,6 +89,14 @@ public class User extends AbstractEntity implements UserDetails, OAuth2User {
      * the lockout stores {@code lockedUntil} in.
      */
     private transient Clock lockClock;
+
+    /** Gives a new account its subject; an account that already has one keeps it. */
+    @PrePersist
+    void assignSubject() {
+        if (subject == null) {
+            subject = UUID.randomUUID().toString();
+        }
+    }
 
     @Override
     public Map<String, Object> getAttributes() {
