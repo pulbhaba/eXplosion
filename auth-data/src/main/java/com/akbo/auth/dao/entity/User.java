@@ -6,6 +6,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.BatchSize;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.envers.Audited;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.oauth2.core.user.OAuth2User;
@@ -13,6 +14,7 @@ import org.springframework.security.oauth2.core.user.OAuth2User;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -52,6 +54,18 @@ public class User extends AbstractEntity implements UserDetails, OAuth2User {
     @Getter private String firstName;
     @Getter private String lastName;
     @Getter private String emailAddress;
+
+    /**
+     * Whether the owner proved control of {@link #emailAddress}: set by the email verification
+     * flow, or when a social sign-up creates the account from a provider-verified address. Any
+     * change of the address clears it (see {@link #setEmailAddress}). Accounts that existed before
+     * the V8 migration start unverified.
+     */
+    @Getter
+    @Column(nullable = false)
+    @ColumnDefault("false")
+    private boolean emailVerified;
+
     @Getter private String phoneNumber;
 
     /**
@@ -96,6 +110,19 @@ public class User extends AbstractEntity implements UserDetails, OAuth2User {
         if (subject == null) {
             subject = UUID.randomUUID().toString();
         }
+    }
+
+    /**
+     * Sets the email address. A different address (any change, including letter case) is not
+     * verified, so the account's verification is cleared; setting the same address keeps it. Every
+     * path that changes the address (self-service, administration, the command line) goes through
+     * here.
+     */
+    public void setEmailAddress(final String emailAddress) {
+        if (!Objects.equals(this.emailAddress, emailAddress)) {
+            this.emailVerified = false;
+        }
+        this.emailAddress = emailAddress;
     }
 
     @Override

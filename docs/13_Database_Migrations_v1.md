@@ -159,6 +159,21 @@ columns. Role names are validated against the configured roles (`app.auth.roles`
 fixes the set. Stored values are unchanged. The foreign key from `user_roles` to `roles` is dropped while the
 referenced column changes type and recreated under its name. V6 is reserved for another change.
 
+## V8: email verification and linked social identities
+
+`V8__email_verification_and_federated_identities.sql` (#93) adds:
+
+- `users.email_verified` (`bit(1) NOT NULL DEFAULT b'0'`): every existing account starts unverified. The audit table
+  gets the nullable `email_verified` and `email_verified_mod` columns, as for other audited columns.
+- `email_verification_tokens`: one row per verification link: the account, the SHA-256 hash of the link's token
+  (unique), the address it was sent to, and when it was created, expires and was used.
+- `user_federated_identities`: social-login identities linked to accounts: the provider's registration id and its
+  subject (unique together). Existing social-login accounts get their row on their next sign-in, if the linking
+  policy allows it (see `11_Social_Login_v1.md`).
+
+Both new tables have a foreign key to `users` with `ON DELETE CASCADE`; the entities keep the account id as a plain
+column, so the migration test adds the two foreign keys to the Hibernate schema before comparing, as for V4.
+
 ## Existing databases and the baseline
 
 Databases created before Flyway (the local Docker Compose stack and production) already contain every

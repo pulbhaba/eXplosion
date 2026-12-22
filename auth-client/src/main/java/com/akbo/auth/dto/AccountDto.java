@@ -21,6 +21,9 @@ public class AccountDto {
     private String lastName;
     private String emailAddress;
 
+    /** Whether the owner proved control of the email address. */
+    private boolean emailVerified;
+
     /** The pen name shown to other users, or {@code null} when the account has none. */
     private String displayName;
 

@@ -35,12 +35,20 @@ Public (no auth):
 - `GET /public/user/{username}/reset-password` — Initiate a password reset (sends notification)
 - `POST /public/user/register` — Register a new user with `UserDto` (`emailAddress` required; `409` if the username
   or email address is taken)
+- `POST /public/email-verification` — Use an email verification link: `{"token": "<token from the link>"}`; `200`
+  marks the account's address verified. `400` with a message for an unknown, used or expired link, or one sent to
+  an address the account no longer has. Rate limited per client IP. See
+  [Email verification](07_Security_Considerations_v1.md#email-verification)
 
 User (any authenticated account):
 
 - `GET /user/{username}` — Fetch an account record (`UserDto`); the account itself or `ROLE_ADMIN` only
 - `GET /user/me` — The caller's own account (`AccountDto`, including `displayName` and the immutable `subject`)
-- `PATCH /user/me` — Update `displayName`, `firstName`, `lastName` or `emailAddress` (`409` if the email is taken)
+- `PATCH /user/me` — Update `displayName`, `firstName`, `lastName` or `emailAddress` (`409` if the email is taken).
+  A different `emailAddress` clears `emailVerified`
+- `POST /user/me/email-verification` — Send a single-use verification link to the account's current address;
+  `202`. `409` when the account has no address or it is already verified, `429` when the last link was sent less
+  than `app.auth.email-verification.resend-interval` ago. `GET /user/me` and `AdminUserDto` show `emailVerified`
 - `PUT /user/me/password` — Change the password with `{currentPassword, newPassword}`; revokes all refresh tokens
 - `GET /user/me/mfa` — Two-step sign-in status: `{enabled, enabledAt, recoveryCodesRemaining}`
 - `POST /user/me/mfa/setup` — Start setup with `{currentPassword}`; returns `{secret, otpauthUri}` (a new pending

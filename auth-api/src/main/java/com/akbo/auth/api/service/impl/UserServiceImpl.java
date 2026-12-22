@@ -187,6 +187,7 @@ public class UserServiceImpl implements UserService {
         userDto.setFirstName(user.getFirstName());
         userDto.setLastName(user.getLastName());
         userDto.setEmailAddress(user.getEmailAddress());
+        userDto.setEmailVerified(user.isEmailVerified());
         userDto.setDisplayName(user.getDisplayName());
         userDto.setEnabled(user.isEnabled());
         userDto.setRoles(new HashSet<>());

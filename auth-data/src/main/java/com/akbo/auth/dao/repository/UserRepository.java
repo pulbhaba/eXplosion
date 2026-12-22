@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificationExecutor<User> {
@@ -30,6 +31,16 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.username = :username")
     Optional<User> findByUsernameForUpdate(@Param("username") final String username);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :id")
+    Optional<User> findByIdForUpdate(@Param("id") final Long id);
+
+    /** The accounts whose email address is {@code emailAddress}, ignoring case. */
+    List<User> findByEmailAddressIgnoreCase(final String emailAddress);
+
+    /** The accounts whose username is {@code username}, ignoring case. */
+    List<User> findByUsernameIgnoreCase(final String username);
 
     /**
      * Whether any account uses {@code username}, ignoring case. Usernames are unique ignoring case

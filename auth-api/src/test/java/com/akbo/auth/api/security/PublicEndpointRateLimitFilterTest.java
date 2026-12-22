@@ -47,6 +47,17 @@ class PublicEndpointRateLimitFilterTest {
     }
 
     @Test
+    void throttlesEmailVerificationSeparately() throws Exception {
+        assertAllowed("/public/email-verification", "POST");
+        assertAllowed("/public/email-verification", "POST");
+        assertThat(perform("/public/email-verification", "POST").getStatus()).isEqualTo(429);
+
+        // The other public endpoints keep their own allowance
+        assertAllowed("/public/user/register", "POST");
+        assertAllowed("/public/user/bob/reset-password", "GET");
+    }
+
+    @Test
     void throttlesSecondLoginStepSeparatelyFromLogin() throws Exception {
         assertAllowed("/login/mfa", "POST");
         assertAllowed("/login/mfa", "POST");

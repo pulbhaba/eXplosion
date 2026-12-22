@@ -2,6 +2,7 @@ package com.akbo.auth.api.controller;
 
 import static org.springframework.http.ResponseEntity.ok;
 import com.akbo.auth.api.service.AccountService;
+import com.akbo.auth.api.service.EmailVerificationService;
 import com.akbo.auth.api.service.RoleUpdateRequestService;
 import com.akbo.auth.api.service.TokenLogoutService;
 import com.akbo.auth.api.service.UserService;
@@ -46,6 +47,7 @@ public class UserController {
     private final TokenLogoutService tokenLogoutService;
     private final RoleUpdateRequestService roleUpdateRequestService;
     private final AccountService accountService;
+    private final EmailVerificationService emailVerificationService;
 
     /**
      * The signed-in account. Literal paths win over {@code {username}}, so "me" never reaches it.
@@ -69,6 +71,17 @@ public class UserController {
             @RequestBody final AccountPasswordChangeDto request) {
         accountService.changePassword(authentication.getName(), request);
         return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Sends a verification link to the signed-in account's current email address; {@code 202} once
+     * it is handed to the notification provider. {@code 409} without an address or when it is
+     * already verified, {@code 429} when a link was sent less than the resend interval ago.
+     */
+    @PostMapping("me/email-verification")
+    public ResponseEntity<Void> requestEmailVerification(final Authentication authentication) {
+        emailVerificationService.requestVerification(authentication.getName());
+        return ResponseEntity.accepted().build();
     }
 
     /**

@@ -369,6 +369,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         dto.setFirstName(user.getFirstName());
         dto.setLastName(user.getLastName());
         dto.setEmailAddress(user.getEmailAddress());
+        dto.setEmailVerified(user.isEmailVerified());
         dto.setDisplayName(user.getDisplayName());
         dto.setRoles(
                 user.getAuthorities() == null
