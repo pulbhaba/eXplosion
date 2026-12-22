@@ -20,7 +20,7 @@ public class AdminUserDto {
     private String displayName;
 
     /** The roles the account holds, in a stable order. */
-    private List<Role> roles;
+    private List<String> roles;
 
     private boolean enabled;
 

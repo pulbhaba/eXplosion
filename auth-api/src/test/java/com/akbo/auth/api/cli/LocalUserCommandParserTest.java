@@ -119,20 +119,14 @@ class LocalUserCommandParserTest {
     }
 
     @Test
-    void add_rejectsUnknownRole() {
-        assertThatThrownBy(
-                        () ->
-                                LocalUserCommandParser.parse(
-                                        new String[] {
-                                            "local-user",
-                                            "add",
-                                            "--username",
-                                            "alice",
-                                            "--role",
-                                            "owner"
-                                        }))
-                .isInstanceOf(LocalUserCliException.class)
-                .hasMessageContaining("Unknown role");
+    void add_normalisesRoleNames_andLeavesValidationToTheService() {
+        LocalUserCommand command =
+                LocalUserCommandParser.parse(
+                        new String[] {
+                            "local-user", "add", "--username", "alice", "--role", "owner,power-user"
+                        });
+
+        assertThat(command.roles()).containsExactlyInAnyOrder("ROLE_OWNER", "ROLE_POWER_USER");
     }
 
     @Test

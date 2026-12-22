@@ -226,3 +226,12 @@ The regular test suite runs on H2 and keeps building its schema from the entitie
 Testcontainers. It is skipped on machines without a Docker daemon, except when `CI=true` (set by
 GitHub Actions), where a missing daemon fails it. The build log lists every test as passed, skipped or
 failed, so CI shows that it ran.
+
+## V7: roles as strings
+
+`V7__roles_as_strings.sql` changes the role columns from the MySQL `enum('ROLE_ADMIN','ROLE_EDITOR',
+'ROLE_POWER_USER','ROLE_USER')` to `varchar(64)` (#94): `roles.role`, `user_roles.role`,
+`role_update_requests.requested_role` and the `roles_aud`, `user_roles_aud` and `role_update_requests_aud`
+columns. Role names are validated against the configured roles (`app.auth.roles`), so the database no longer
+fixes the set. Stored values are unchanged. The foreign key from `user_roles` to `roles` is dropped while the
+referenced column changes type and recreated under its name. V6 is reserved for another change.

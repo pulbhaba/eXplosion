@@ -1,5 +1,6 @@
 package com.akbo.auth.api.cli;
 
+import com.akbo.auth.api.config.RoleCatalog;
 import com.akbo.auth.dao.entity.User;
 import com.akbo.auth.dao.entity.UserRole;
 import com.akbo.auth.dao.repository.UserMfaRecoveryCodeRepository;
@@ -28,6 +29,7 @@ public class LocalUserCommandService {
     private final UserMfaRepository userMfaRepository;
     private final UserMfaRecoveryCodeRepository recoveryCodeRepository;
     private final JdbcTemplate jdbcTemplate;
+    private final RoleCatalog roleCatalog;
 
     public LocalUserCommandService(
             final UserRepository userRepository,
@@ -35,20 +37,22 @@ public class LocalUserCommandService {
             final PasswordEncoder passwordEncoder,
             final UserMfaRepository userMfaRepository,
             final UserMfaRecoveryCodeRepository recoveryCodeRepository,
-            final JdbcTemplate jdbcTemplate) {
+            final JdbcTemplate jdbcTemplate,
+            final RoleCatalog roleCatalog) {
         this.userRepository = userRepository;
         this.userRoleRepository = userRoleRepository;
         this.passwordEncoder = passwordEncoder;
         this.userMfaRepository = userMfaRepository;
         this.recoveryCodeRepository = recoveryCodeRepository;
         this.jdbcTemplate = jdbcTemplate;
+        this.roleCatalog = roleCatalog;
     }
 
     @Transactional
     public UserSummary addUser(
             final String username,
             final String password,
-            final Set<Role> requestedRoles,
+            final Set<String> requestedRoles,
             final String email,
             final String firstName,
             final String lastName,
@@ -156,13 +160,18 @@ public class LocalUserCommandService {
         }
     }
 
-    private Set<UserRole> resolveRoles(final Set<Role> requestedRoles) {
-        final Set<Role> roles =
+    private Set<UserRole> resolveRoles(final Set<String> requestedRoles) {
+        final Set<String> roles =
                 requestedRoles == null || requestedRoles.isEmpty()
                         ? Set.of(Role.ROLE_USER)
                         : requestedRoles;
         final Set<UserRole> authorities = new HashSet<>();
-        for (final Role role : roles) {
+        for (final String role : roles) {
+            try {
+                roleCatalog.require(role);
+            } catch (BadRequestException e) {
+                throw new LocalUserCliException(e.getMessage());
+            }
             final UserRole authority =
                     userRoleRepository
                             .findById(role)
@@ -173,7 +182,7 @@ public class LocalUserCommandService {
     }
 
     private UserSummary toSummary(final User user) {
-        final Set<Role> roles =
+        final Set<String> roles =
                 user.getAuthorities() == null
                         ? Set.of()
                         : user.getAuthorities().stream()
@@ -189,7 +198,7 @@ public class LocalUserCommandService {
     /** Result of {@link #resetMfa}: whether MFA was set up and how many authorizations went. */
     public record MfaResetSummary(String username, boolean hadMfa, int revokedAuthorizations) {}
 
-    public record UserSummary(String username, boolean enabled, Set<Role> roles) {
+    public record UserSummary(String username, boolean enabled, Set<String> roles) {
         public UserSummary {
             roles = roles == null ? Set.of() : Set.copyOf(roles);
         }

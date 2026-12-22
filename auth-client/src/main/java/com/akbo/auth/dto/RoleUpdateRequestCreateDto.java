@@ -4,6 +4,6 @@ import lombok.Data;
 
 @Data
 public class RoleUpdateRequestCreateDto {
-    private Role requestedRole;
+    private String requestedRole;
     private String evidence;
 }

@@ -20,8 +20,9 @@ Consequences worth spelling out:
 - Access tokens carry a `roles` claim listing exactly the roles stored for the account. Resource servers must check
   for the specific role an action needs and must not infer one role from another.
 
-`ROLE_POWER_USER` remains in the `Role` enum for compatibility with existing data. It is reserved, grants no rights,
-and cannot be requested.
+The roles beyond `ROLE_ADMIN` and `ROLE_USER` come from configuration (`app.auth.roles`); the table above is the
+`albedo` profile. `ROLE_POWER_USER` is defined there for compatibility with existing data. It is reserved, grants no
+rights, and cannot be requested or assigned.
 
 ## How roles are assigned
 

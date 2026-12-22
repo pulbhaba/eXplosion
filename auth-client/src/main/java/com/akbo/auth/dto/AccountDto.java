@@ -25,7 +25,7 @@ public class AccountDto {
     private String displayName;
 
     /** The roles the account holds, in a stable order. */
-    private List<Role> roles;
+    private List<String> roles;
 
     private LocalDateTime createdTime;
 }

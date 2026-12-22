@@ -444,7 +444,7 @@ class RoleModelIntegrationTest {
         return ((Number) body.get("id")).longValue();
     }
 
-    private void createAccount(final String username, final Role... roles) {
+    private void createAccount(final String username, final String... roles) {
         UserDto account = new UserDto();
         account.setUsername(username);
         account.setPassword(PASSWORD);

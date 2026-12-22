@@ -3,6 +3,8 @@ package com.akbo.auth.api.service.impl;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
+import com.akbo.auth.api.config.AuthRolesProperties;
+import com.akbo.auth.api.config.RoleCatalog;
 import com.akbo.auth.dao.entity.RoleUpdateRequest;
 import com.akbo.auth.dao.entity.User;
 import com.akbo.auth.dao.entity.UserRole;
@@ -18,7 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -27,6 +29,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -45,6 +48,7 @@ class RoleUpdateRequestServiceImplTest {
                 new RoleUpdateRequestServiceImpl(
                         roleUpdateRequestRepository,
                         userRepository,
+                        new RoleCatalog(albedoRoles()),
                         Clock.fixed(Instant.parse("2026-07-27T01:02:03Z"), ZoneOffset.UTC));
 
         user = new User();
@@ -92,11 +96,8 @@ class RoleUpdateRequestServiceImplTest {
     }
 
     @ParameterizedTest
-    @EnumSource(
-            value = Role.class,
-            names = {"ROLE_EDITOR"},
-            mode = EnumSource.Mode.EXCLUDE)
-    void createRequest_rejectsEveryRoleExceptEditor(final Role role) {
+    @ValueSource(strings = {"ROLE_ADMIN", "ROLE_USER", "ROLE_POWER_USER", "ROLE_UNKNOWN"})
+    void createRequest_rejectsEveryRoleExceptEditor(final String role) {
         RoleUpdateRequestCreateDto createDto = createDto(role, "please");
 
         assertThrows(BadRequestException.class, () -> service.createRequest("alice", createDto));
@@ -256,7 +257,19 @@ class RoleUpdateRequestServiceImplTest {
         assertTrue(user.getAuthorities().contains(new UserRole(Role.ROLE_EDITOR)));
     }
 
-    private RoleUpdateRequestCreateDto createDto(final Role requestedRole, final String evidence) {
+    private static AuthRolesProperties albedoRoles() {
+        final AuthRolesProperties properties = new AuthRolesProperties();
+        final AuthRolesProperties.Role editor = new AuthRolesProperties.Role();
+        editor.setName(Role.ROLE_EDITOR);
+        editor.setRequestable(true);
+        final AuthRolesProperties.Role powerUser = new AuthRolesProperties.Role();
+        powerUser.setName(Role.ROLE_POWER_USER);
+        properties.setRoles(List.of(editor, powerUser));
+        return properties;
+    }
+
+    private RoleUpdateRequestCreateDto createDto(
+            final String requestedRole, final String evidence) {
         RoleUpdateRequestCreateDto dto = new RoleUpdateRequestCreateDto();
         dto.setRequestedRole(requestedRole);
         dto.setEvidence(evidence);

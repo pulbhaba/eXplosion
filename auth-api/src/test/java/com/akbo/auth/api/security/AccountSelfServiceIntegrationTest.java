@@ -615,7 +615,7 @@ class AccountSelfServiceIntegrationTest {
     }
 
     private void createAccount(
-            final String username, final String displayName, final Role... roles) {
+            final String username, final String displayName, final String... roles) {
         UserDto account = new UserDto();
         account.setUsername(username);
         account.setPassword(PASSWORD);

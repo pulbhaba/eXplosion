@@ -1,5 +1,6 @@
 package com.akbo.auth.api.service.impl;
 
+import com.akbo.auth.api.config.RoleCatalog;
 import com.akbo.auth.api.mfa.MfaService;
 import com.akbo.auth.api.service.AdminUserService;
 import com.akbo.auth.dao.entity.RoleUpdateRequest;
@@ -34,7 +35,6 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -48,8 +48,6 @@ public class AdminUserServiceImpl implements AdminUserService {
     static final int MAX_PAGE_SIZE = 100;
     static final String GRANT_RESOLUTION_REASON = "Role granted through user management.";
 
-    private static final Set<Role> ASSIGNABLE_ROLES =
-            EnumSet.of(Role.ROLE_USER, Role.ROLE_EDITOR, Role.ROLE_ADMIN);
     private static final char LIKE_ESCAPE = '!';
     private static final String LAST_ADMIN_ROLE =
             "The last enabled administrator cannot lose ROLE_ADMIN.";
@@ -67,6 +65,7 @@ public class AdminUserServiceImpl implements AdminUserService {
     private final UserMfaRepository userMfaRepository;
     private final MfaService mfaService;
     private final CredentialRevocation credentialRevocation;
+    private final RoleCatalog roleCatalog;
     private final Clock clock;
 
     @Override
@@ -86,7 +85,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         if ((long) page * size > Integer.MAX_VALUE) {
             throw new BadRequestException("page is out of range.");
         }
-        final Role roleFilter = isBlank(role) ? null : parseAssignableRole(role);
+        final String roleFilter = isBlank(role) ? null : parseAssignableRole(role);
         final String search = isBlank(query) ? null : query.trim();
 
         // The username is unique, so this order is total and pages never overlap
@@ -119,7 +118,7 @@ public class AdminUserServiceImpl implements AdminUserService {
     @Transactional
     public AdminUserDto grantRole(
             final String adminUsername, final String username, final String roleName) {
-        final Role role = parseAssignableRole(roleName);
+        final String role = parseAssignableRole(roleName);
         lockAccountAdministration();
         final User user = loadForUpdate(username);
 
@@ -147,16 +146,16 @@ public class AdminUserServiceImpl implements AdminUserService {
     @Transactional
     public AdminUserDto revokeRole(
             final String adminUsername, final String username, final String roleName) {
-        final Role role = parseAssignableRole(roleName);
+        final String role = parseAssignableRole(roleName);
         lockAccountAdministration();
         final User user = loadForUpdate(username);
 
         final boolean changed = hasRole(user, role);
         if (changed) {
-            if (role == Role.ROLE_ADMIN) {
+            if (Role.ROLE_ADMIN.equals(role)) {
                 requireAnotherEnabledAdmin(user, LAST_ADMIN_ROLE);
             }
-            authorities(user).removeIf(authority -> authority.getRole() == role);
+            authorities(user).removeIf(authority -> authority.getRole().equals(role));
             userRepository.save(user);
         }
 
@@ -258,7 +257,7 @@ public class AdminUserServiceImpl implements AdminUserService {
     }
 
     private int approvePendingRequests(
-            final String username, final Role role, final String adminUsername) {
+            final String username, final String role, final String adminUsername) {
         final List<RoleUpdateRequest> pending =
                 roleUpdateRequestRepository.findByUserUsernameAndRequestedRoleAndStatus(
                         username, role, RoleUpdateRequestStatus.PENDING);
@@ -276,7 +275,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         return userRepository.findByUsernameForUpdate(username).orElseThrow(this::accountNotFound);
     }
 
-    private UserRole roleEntity(final Role role) {
+    private UserRole roleEntity(final String role) {
         return userRoleRepository
                 .findById(role)
                 .orElseGet(() -> userRoleRepository.saveAndFlush(new UserRole(role)));
@@ -286,17 +285,12 @@ public class AdminUserServiceImpl implements AdminUserService {
         return new NotFoundException("Account was not found.");
     }
 
-    private static Role parseAssignableRole(final String roleName) {
-        for (Role role : ASSIGNABLE_ROLES) {
-            if (role.name().equals(roleName)) {
-                return role;
-            }
-        }
-        throw new BadRequestException("role must be one of ROLE_USER, ROLE_EDITOR, ROLE_ADMIN.");
+    private String parseAssignableRole(final String roleName) {
+        return roleCatalog.requireAssignable(roleName).name();
     }
 
     private static Specification<User> matching(
-            final String search, final Role role, final Boolean enabled) {
+            final String search, final String role, final Boolean enabled) {
         return (root, query, builder) -> {
             final List<Predicate> predicates = new ArrayList<>();
             if (search != null) {
@@ -353,10 +347,10 @@ public class AdminUserServiceImpl implements AdminUserService {
         return user.getAuthorities();
     }
 
-    private static boolean hasRole(final User user, final Role role) {
+    private static boolean hasRole(final User user, final String role) {
         return user.getAuthorities() != null
                 && user.getAuthorities().stream()
-                        .anyMatch(authority -> authority.getRole() == role);
+                        .anyMatch(authority -> authority.getRole().equals(role));
     }
 
     private static boolean isBlank(final String value) {
@@ -381,7 +375,7 @@ public class AdminUserServiceImpl implements AdminUserService {
                         ? List.of()
                         : user.getAuthorities().stream()
                                 .map(UserRole::getRole)
-                                .sorted(Comparator.comparing(Role::name))
+                                .sorted(Comparator.naturalOrder())
                                 .toList());
         dto.setEnabled(user.isEnabled());
         dto.setLocked(user.isLockedAt(LocalDateTime.now(clock)));
