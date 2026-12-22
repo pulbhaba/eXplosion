@@ -147,6 +147,7 @@ registers no client. Each entry has:
 | `post-logout-redirect-uris` | Comma separated. Used by OpenID Connect end-session (`/connect/logout`). |
 | `scopes` | Comma separated. |
 | `audiences` | Comma separated `aud` values of the client's access tokens. Empty: the client id alone. |
+| `subject-type` | `opaque` (default): tokens' `sub` is the account's immutable opaque subject. `username`: the username, as before (the `albedo` profile's choice). See [Subject](05_JWT_Token_Generation_v1.md#subject). |
 | `require-pkce` | Default `true` for public clients (which cannot turn it off) and `false` for confidential ones. |
 | `require-consent` | Default `false`. |
 | `access-token-ttl`, `refresh-token-ttl` | Durations; default to the global `app.auth.access-token-ttl` and `app.auth.refresh-token-ttl`. |

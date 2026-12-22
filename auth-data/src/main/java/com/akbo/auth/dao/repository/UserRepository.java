@@ -17,6 +17,17 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
     // u.username=?1")
     Optional<User> findByUsername(final String username);
 
+    /**
+     * The current username of the account whose immutable subject is {@code subject}, if any.
+     * Bearer tokens with an opaque subject are resolved to their account this way.
+     */
+    @Query("select u.username from User u where u.subject = :subject")
+    Optional<String> findUsernameBySubject(@Param("subject") final String subject);
+
+    /** The immutable subject of the account named {@code username}, if any. */
+    @Query("select u.subject from User u where u.username = :username")
+    Optional<String> findSubjectByUsername(@Param("username") final String username);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.username = :username")
     Optional<User> findByUsernameForUpdate(@Param("username") final String username);

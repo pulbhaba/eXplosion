@@ -10,6 +10,13 @@ import java.util.List;
 public class AccountDto {
     private Long id;
     private String username;
+
+    /**
+     * The account's immutable opaque subject: the {@code sub} of tokens for clients with the {@code
+     * opaque} subject type. Never changes, unlike the username.
+     */
+    private String subject;
+
     private String firstName;
     private String lastName;
     private String emailAddress;
