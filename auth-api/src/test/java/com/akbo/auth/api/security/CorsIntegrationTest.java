@@ -75,6 +75,26 @@ class CorsIntegrationTest {
     }
 
     @Test
+    void tokenEndpoint_fromAllowedOrigin_getsTheAllowOriginHeader() throws Exception {
+        // The request is rejected for lack of client credentials, but the CORS headers still apply
+        mockMvc.perform(
+                        post("/oauth2/token")
+                                .header(HttpHeaders.ORIGIN, ALLOWED)
+                                .param("grant_type", "client_credentials"))
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ALLOWED));
+    }
+
+    @Test
+    void tokenEndpoint_fromOtherOrigin_isRefused() throws Exception {
+        mockMvc.perform(
+                        post("/oauth2/token")
+                                .header(HttpHeaders.ORIGIN, FOREIGN)
+                                .param("grant_type", "client_credentials"))
+                .andExpect(status().isForbidden())
+                .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
+    }
+
+    @Test
     void sameOriginRequest_isNotACorsRequest() throws Exception {
         mockMvc.perform(get("/oauth2/jwks").header(HttpHeaders.ORIGIN, "http://localhost"))
                 .andExpect(status().isOk())

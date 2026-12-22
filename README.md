@@ -1,7 +1,8 @@
 # eXplosion
 
-**eXplosion is a self-hosted authentication server and identity provider: an OAuth 2 authorization server with PKCE,
-JWT access tokens, TOTP multi-factor authentication and social login, built on Spring Authorization Server.**
+**eXplosion is a self-hosted authentication server and identity provider: an OpenID Connect and OAuth 2 authorization
+server with PKCE, JWT access tokens, TOTP multi-factor authentication and social login, built on Spring Authorization
+Server.**
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/pulbhaba/eXplosion)](https://github.com/pulbhaba/eXplosion/releases)
@@ -31,6 +32,12 @@ What the code does today:
 - Hosted, CSRF-protected login page, with support for the `prompt=login`, `prompt=none` and `max_age=0` request
   parameters to force or skip a login.
 
+**OpenID Connect**
+
+- OpenID Connect provider ([#86](https://github.com/pulbhaba/eXplosion/issues/86)): discovery document
+  (`/.well-known/openid-configuration`), signed ID tokens, the `/userinfo` endpoint and RP-initiated logout
+  (`/connect/logout`). See [OpenID Connect](docs/17_OpenID_Connect_v1.md).
+
 **Tokens and keys**
 
 - Signed JWT access tokens (RS256) carrying the user's roles and display name.
@@ -44,6 +51,8 @@ What the code does today:
   for the hosted login, the password grant and social login. Authenticator secrets are encrypted at rest
   (AES-256-GCM).
 - Social login with Google, Facebook and GitHub through Spring Security OAuth2 Client (opt-in).
+- Password hashing with Argon2id by default ([#90](https://github.com/pulbhaba/eXplosion/issues/90)): the algorithm
+  and its parameters are configurable, and hashes made with bcrypt are upgraded on the user's next sign-in.
 - Password policy, account lockout after repeated failed sign-ins, and per-IP rate limiting of registration,
   password reset and login, with trusted reverse-proxy handling of `X-Forwarded-For`.
 - Password reset with pluggable notification providers: SMTP, SendGrid and Amazon SES for email, Amazon SNS for
@@ -51,6 +60,10 @@ What the code does today:
 
 **Administration and operations**
 
+- CORS origin allowlist ([#88](https://github.com/pulbhaba/eXplosion/issues/88)), empty by default, applied to the
+  API and the OAuth 2 endpoints.
+- Health probes (liveness and readiness) and authentication metrics, with Prometheus export
+  ([#92](https://github.com/pulbhaba/eXplosion/issues/92)).
 - Role-based access control with an admin user management API: list and search users, grant and revoke roles,
   enable or disable accounts, reset a user's MFA.
 - Role requests: a user requests a higher role (today `ROLE_EDITOR`) and an administrator approves or rejects it.
@@ -63,25 +76,17 @@ What the code does today:
 
 Planned work, tracked as GitHub issues:
 
-- [#86](https://github.com/pulbhaba/eXplosion/issues/86) Enable OpenID Connect: discovery, ID tokens, userinfo and
-  end-session
 - [#87](https://github.com/pulbhaba/eXplosion/issues/87) Issue an immutable opaque subject instead of the username
-- [#88](https://github.com/pulbhaba/eXplosion/issues/88) Replace the wildcard CORS policy with a configured origin
-  allowlist
 - [#89](https://github.com/pulbhaba/eXplosion/issues/89) Refuse to start in production with development fallbacks
-- [#90](https://github.com/pulbhaba/eXplosion/issues/90) Strengthen password hashing and upgrade hashes on login
 - [#91](https://github.com/pulbhaba/eXplosion/issues/91) Store login sessions in the database so they survive
   replica changes
-- [#92](https://github.com/pulbhaba/eXplosion/issues/92) Expose health probes and authentication metrics
 - [#93](https://github.com/pulbhaba/eXplosion/issues/93) Verify email ownership and add a social account linking
   policy
 - [#94](https://github.com/pulbhaba/eXplosion/issues/94) Make roles configurable beyond the core admin and user roles
 - [#95](https://github.com/pulbhaba/eXplosion/issues/95) Support consumer migrations and document how other projects
   consume the service
 
-Until #86 lands, eXplosion is an OAuth 2 authorization server, not a full OpenID Connect provider: it serves no
-discovery document, ID tokens or userinfo endpoint. Until #88 lands, CORS allows every origin, so restrict it at
-your reverse proxy in production. See all [open issues](https://github.com/pulbhaba/eXplosion/issues).
+See all [open issues](https://github.com/pulbhaba/eXplosion/issues).
 
 ## Quick start
 
@@ -206,9 +211,31 @@ app.auth.clients[1].scopes=read
 
 Public clients have no secret, must use PKCE and rotate refresh tokens. Confidential clients authenticate with
 `client_secret_basic` or `client_secret_post`; their secret is stored hashed. Each client can set its own
-`audiences`, `access-token-ttl` and `refresh-token-ttl`; the defaults are `app.auth.access-token-ttl` (`PT1H`) and
+`audiences`, `access-token-ttl` and `refresh-token-ttl`; `post-logout-redirect-uris` lists the
+URLs OpenID Connect end-session (`/connect/logout`) may redirect to; the defaults are `app.auth.access-token-ttl` (`PT1H`) and
 `app.auth.refresh-token-ttl` (`PT12H`). See [OAuth clients](docs/15_Configuration_and_Deployment_Reference_v1.md#oauth-clients)
 for every key.
+
+### CORS
+
+Browsers may call eXplosion from another origin only if it is in the allowlist
+`APP_AUTH_CORS_ALLOWED_ORIGINS` (`app.auth.cors.allowed-origins`, comma separated). It is empty by default, so no
+other origin is allowed, and a wildcard is refused under the `prod` profile. The policy covers the API, the OAuth 2
+endpoints and preflight requests. See
+[Cross-origin requests](docs/07_Security_Considerations_v1.md#cross-origin-requests-cors).
+
+### Password hashing
+
+New passwords and client secrets are hashed with Argon2id. Algorithm and parameters are set with
+`app.auth.password-hashing.*` (environment variables `APP_AUTH_PASSWORD_HASHING_*`). Existing bcrypt hashes keep
+working and are upgraded to the configured algorithm on the user's next successful sign-in. See
+[Password storage](docs/07_Security_Considerations_v1.md#password-storage).
+
+### Health and metrics
+
+`/actuator/health`, `/actuator/health/liveness` and `/actuator/health/readiness` are anonymous and return the status
+only. `/actuator/metrics` and `/actuator/prometheus` need `ROLE_ADMIN`. Nothing else is exposed. See
+[Operations](docs/14_Operations_v1.md).
 
 ### Profiles
 
@@ -243,6 +270,10 @@ policy are described in the [configuration and deployment reference](docs/15_Con
 ## API overview
 
 - `/oauth2/authorize`, `/oauth2/token`, `/oauth2/revoke`, `/oauth2/jwks`: standard authorization server endpoints.
+- `/.well-known/openid-configuration`, `/userinfo`, `/connect/logout`: OpenID Connect discovery, userinfo and
+  end-session.
+- `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness`: health probes (anonymous, status
+  only).
 - `/login`, `/login/mfa`: hosted sign-in pages.
 - `/public/**`: registration and password reset, without authentication.
 - `/user/**`: the signed-in user's account, password, MFA and role requests (bearer token).
@@ -276,10 +307,12 @@ requests for the IntelliJ HTTP client.
 - [Security scanning](docs/12_Security_Scanning_v1.md): CI scans, gate policy and false positives
 - [Database migrations](docs/13_Database_Migrations_v1.md): Flyway, baselining existing databases and adding a
   migration
+- [Operations](docs/14_Operations_v1.md): health probes, metrics and monitoring
 - [Configuration and deployment reference](docs/15_Configuration_and_Deployment_Reference_v1.md): every property,
   OAuth clients, profiles, Docker Compose, CI and compatibility notes
 - [API and administration reference](docs/16_API_and_Administration_Reference_v1.md): security model, endpoints,
   example requests, roles and the `local-user` command
+- [OpenID Connect](docs/17_OpenID_Connect_v1.md): discovery, ID tokens, userinfo and end-session
 
 ## Releases
 
