@@ -2,6 +2,7 @@ package com.akbo.auth.api.oauth;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -99,7 +100,9 @@ class MobilePkceIntegrationTest {
     void loginPage_isServedWithCsrfToken() throws Exception {
         mockMvc.perform(get("/login").accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("name=\"_csrf\"")));
+                .andExpect(content().string(containsString("name=\"_csrf\"")))
+                // Offered only once the deployment turns it on
+                .andExpect(content().string(not(containsString("password-reset"))));
     }
 
     /** The page of a failed attempt must not replace the request that sign-in returns to. */

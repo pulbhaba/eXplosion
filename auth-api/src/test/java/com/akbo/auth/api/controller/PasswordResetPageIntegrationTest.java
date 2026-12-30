@@ -38,7 +38,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 /** A whole reset through the hosted pages, from the link on the sign-in page. */
 @SpringBootTest(classes = com.akbo.auth.api.AuthApplication.class)
 @AutoConfigureMockMvc
-@TestPropertySource(locations = "classpath:application-test.properties")
+@TestPropertySource(
+        locations = "classpath:application-test.properties",
+        properties = "app.auth.password-reset.sign-in-link=true")
 @DirtiesContext
 class PasswordResetPageIntegrationTest {
 

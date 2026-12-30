@@ -13,6 +13,7 @@ import com.akbo.auth.api.service.UserService;
 import com.akbo.auth.api.service.impl.FederatedIdentityOAuth2UserService;
 import com.akbo.auth.dao.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
 import org.springframework.boot.actuate.health.HealthEndpoint;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -82,6 +83,9 @@ import java.util.stream.Collectors;
 public class BasicAuthWebSecurityConfiguration {
 
     private final SocialLoginProperties socialLoginProperties;
+
+    @Value("${app.auth.password-reset.sign-in-link}")
+    private boolean passwordResetSignInLink;
 
     /**
      * The JSON API under {@code /admin/**} and {@code /user/**} accepts bearer tokens only. It is
@@ -228,8 +232,6 @@ public class BasicAuthWebSecurityConfiguration {
                                                                 response.sendRedirect(
                                                                         request.getContextPath()
                                                                                 + "/login?error")))))
-                .addFilterBefore(
-                        new LoginPageResetLinkFilter(), DefaultLoginPageGeneratingFilter.class)
                 // The second step of the hosted login, after the CSRF filter
                 .addFilterBefore(mfaLoginFilter, UsernamePasswordAuthenticationFilter.class)
                 // Track login sessions per account (in the shared session store, see
@@ -245,6 +247,11 @@ public class BasicAuthWebSecurityConfiguration {
                                         jwt ->
                                                 jwt.jwtAuthenticationConverter(
                                                         accountJwtAuthenticationConverter)));
+
+        if (passwordResetSignInLink) {
+            http.addFilterBefore(
+                    new LoginPageResetLinkFilter(), DefaultLoginPageGeneratingFilter.class);
+        }
 
         if (socialLoginProperties.isEnabled()) {
             try {

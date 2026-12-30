@@ -1,5 +1,6 @@
 package com.akbo.auth.api.service.impl;
 
+import com.akbo.auth.api.mfa.MfaService;
 import com.akbo.auth.api.service.PasswordService;
 import com.akbo.auth.api.service.notification.PasswordResetNotificationService;
 import com.akbo.auth.dao.entity.PasswordChangeRequest;
@@ -15,6 +16,7 @@ import lombok.extern.java.Log;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.task.TaskExecutor;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -38,6 +40,7 @@ public class PasswordServiceImpl implements PasswordService {
     private final PasswordResetNotificationService passwordResetNotificationService;
     private final CredentialRevocation credentialRevocation;
     private final TaskExecutor applicationTaskExecutor;
+    private final MfaService mfaService;
 
     @Value("${app.auth.password-reset-token-ttl:PT15M}")
     private String tokenTtl;
@@ -91,6 +94,13 @@ public class PasswordServiceImpl implements PasswordService {
                         .orElseThrow(PasswordServiceImpl::invalidRequest);
         final User user = resetRequest.getUser();
         user.setPassword(passwordEncoder.encode(newPassword));
+        // People often reset after too many wrong passwords. With MFA the lock also limits guesses
+        // at the code, so only a completed sign-in or time ends it. A lock without an end stays.
+        if (user.getLockedUntil() != null && !mfaService.isEnabled(user.getUsername())) {
+            user.setFailedLoginAttempts(0);
+            user.setAccountNonLocked(true);
+            user.setLockedUntil(null);
+        }
         userRepository.save(user);
         for (PasswordChangeRequest other :
                 passwordResetRequestRepository.findByUserAndIdNot(user, resetRequest.getId())) {
@@ -146,14 +156,18 @@ public class PasswordServiceImpl implements PasswordService {
      */
     @Override
     public void RequestPasswordChange(final String username) {
-        applicationTaskExecutor.execute(
-                () -> {
-                    try {
-                        createAndSend(username);
-                    } catch (RuntimeException ex) {
-                        log.log(Level.SEVERE, "Password reset request failed", ex);
-                    }
-                });
+        try {
+            applicationTaskExecutor.execute(
+                    () -> {
+                        try {
+                            createAndSend(username);
+                        } catch (RuntimeException ex) {
+                            log.log(Level.SEVERE, "Password reset request failed", ex);
+                        }
+                    });
+        } catch (TaskRejectedException ex) {
+            log.log(Level.SEVERE, "Password reset request dropped: too many are waiting", ex);
+        }
     }
 
     private void createAndSend(final String username) {

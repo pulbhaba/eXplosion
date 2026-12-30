@@ -339,6 +339,8 @@ Password reset (see [`06_Password_Reset_v1.md`](06_Password_Reset_v1.md#hosted-p
 - `app.auth.password-reset.link-base-url` (env: `APP_AUTH_PASSWORD_RESET_LINK_BASE_URL`, default:
   `${notification.frontend-url}/password-reset`): the page the emailed link opens; the key is appended as a path
   segment. For the hosted page, use this service's own address with `/password-reset`.
+- `app.auth.password-reset.sign-in-link` (env: `APP_AUTH_PASSWORD_RESET_SIGN_IN_LINK`, default: `false`): shows "Forgot
+  your password?" on the hosted sign-in page. Turn it on once a notification provider and `link-base-url` are set.
 - `app.auth.password-reset.sign-in-url` (env: `APP_AUTH_PASSWORD_RESET_SIGN_IN_URL`, default: `/login`): where the
   hosted page leads after a reset. A path of this service, or an application's address.
 

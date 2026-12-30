@@ -7,7 +7,14 @@ to set a new password.
 
 ## Hosted Pages
 
-An application needs no pages of its own. The hosted sign-in page links to them with "Forgot your password?".
+An application needs no pages of its own. Once `app.auth.password-reset.sign-in-link` is `true`, the hosted sign-in
+page links to them with "Forgot your password?". It is `false` by default, because the link is of no use until these
+two settings are made:
+
+- A notification provider. With the default, `logging`, nothing is sent.
+- `app.auth.password-reset.link-base-url`: this service's own address with `/password-reset`, so that the email leads to
+  the hosted page. By default it leads to `{notification.frontend-url}/password-reset`, a page that the application then
+  has to provide.
 
 | Address | What it does |
 |---|---|
@@ -16,9 +23,8 @@ An application needs no pages of its own. The hosted sign-in page links to them 
 
 Both forms need a CSRF token. The first shares the rate limit of `GET /public/user/{username}/reset-password`.
 
-Set `app.auth.password-reset.link-base-url` to this service's own address with `/password-reset`, so that the email
-leads to the hosted page. By default it leads to `{notification.frontend-url}/password-reset`, a page that the
-application then has to provide. Choose a notification provider too: with the default, `logging`, nothing is sent.
+A reset also ends the lockout after too many wrong passwords, except for an account with MFA: there the lockout limits
+guesses at the code too, so it ends only with time or a completed sign-in.
 
 After a reset, "Sign in" leads to `app.auth.password-reset.sign-in-url`. The default `/login` returns to the
 application only in the browser where the sign-in was started. Set it to the application's own address if people
@@ -125,6 +131,9 @@ authorization codes and login sessions alike. Access tokens already issued stay 
   - For `email`, configure the sub-provider via `notification.email.provider` (`smtp`, `ses`, or `sendgrid`).
   - For `sms`, configure the sub-provider via `notification.sms.provider` (currently only `sns`).
 - **Reset Link:** The notification sends `{app.auth.password-reset.link-base-url}/{encryptedKey}`. See [Hosted Pages](#hosted-pages).
+- **Slow delivery:** Requests wait in a queue of `spring.task.execution.pool.queue-capacity` (100). When it is full, a
+  request is dropped and logged as an error. SMTP connections time out after 10 seconds
+  (`spring.mail.properties.mail.smtp.*timeout`).
 - **Token lifetime:** A token expires `app.auth.password-reset-token-ttl` after its request was created.
 - **Security logging:** Logs include the encrypted token. Rotate logs or mask tokens before moving to production.
 - **Rate limiting:** The reset request endpoint is throttled per client IP by `PublicEndpointRateLimitFilter`;

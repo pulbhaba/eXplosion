@@ -123,8 +123,11 @@ public class PasswordResetPageController {
         return page(
                 HttpStatus.OK,
                 "Your password is changed",
-                "<div class=\"login-form\" role=\"status\">\n<h2>Your password is changed</h2>\n"
-                        + "<p>Sign in with your new password.</p>\n"
+                "<div class=\"login-form\" role=\"status\">\n"
+                    + "<h2>Your password is changed</h2>\n"
+                    + "<p>Sign in with your new password.</p>\n"
+                    + "<p class=\"hint\">Refused? After too many wrong tries an account can stay"
+                    + " locked for a while. Wait, and try again.</p>\n"
                         + link(signIn, "Sign in")
                         + "</div>\n");
     }

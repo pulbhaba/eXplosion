@@ -10,6 +10,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UrlPathHelper;
 
 import java.io.IOException;
 import java.time.Duration;
@@ -53,7 +54,8 @@ public class PublicEndpointRateLimitFilter extends OncePerRequestFilter {
     }
 
     private String endpointKey(HttpServletRequest request) {
-        String path = request.getRequestURI();
+        // Decoded and without the context path, as the controllers match it: "/%6Cogin" is "/login"
+        String path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
         if (REGISTER_PATH.equals(path) && "POST".equalsIgnoreCase(request.getMethod())) {
             return ":register";
         }
@@ -68,7 +70,9 @@ public class PublicEndpointRateLimitFilter extends OncePerRequestFilter {
         }
         if (path.startsWith("/public/user/")
                 && path.endsWith(RESET_PATH_SUFFIX)
-                && "GET".equalsIgnoreCase(request.getMethod())) {
+                // Spring answers HEAD with the GET handler, which sends the email too
+                && ("GET".equalsIgnoreCase(request.getMethod())
+                        || "HEAD".equalsIgnoreCase(request.getMethod()))) {
             return ":password-reset";
         }
         // The hosted form sends the same email, so it shares that allowance
