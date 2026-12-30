@@ -3,6 +3,7 @@ package com.akbo.auth.api.config;
 import static org.springframework.security.config.Customizer.withDefaults;
 import com.akbo.auth.api.oauth.AccountJwtAuthenticationConverter;
 import com.akbo.auth.api.oauth.AccountNameClaim;
+import com.akbo.auth.api.security.LoginPageResetLinkFilter;
 import com.akbo.auth.api.security.mfa.MfaCodeVerifier;
 import com.akbo.auth.api.security.mfa.MfaEnforcingAuthenticationProvider;
 import com.akbo.auth.api.security.mfa.MfaLoginFailureHandler;
@@ -27,6 +28,7 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.authorization.AuthorizationManager;
+import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -53,9 +55,10 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
+import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
-import org.springframework.security.web.authentication.SimpleUrlAuthenticationFailureHandler;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.authentication.ui.DefaultLoginPageGeneratingFilter;
 import org.springframework.security.web.context.DelegatingSecurityContextRepository;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
@@ -176,7 +179,11 @@ public class BasicAuthWebSecurityConfiguration {
 
         http.authorizeHttpRequests(
                         requests ->
-                                requests.requestMatchers("/public/**", "/login/**", "/oauth2/**")
+                                requests.requestMatchers(
+                                                "/public/**",
+                                                "/login/**",
+                                                "/oauth2/**",
+                                                "/password-reset/**")
                                         .permitAll()
                                         // Health and its probe groups: status only, unless ADMIN
                                         .requestMatchers(EndpointRequest.to(HealthEndpoint.class))
@@ -199,16 +206,30 @@ public class BasicAuthWebSecurityConfiguration {
                                                 PathPatternRequestMatcher.withDefaults()
                                                         .matcher(
                                                                 HttpMethod.POST,
-                                                                MfaLoginFilter.MFA_LOGIN_URL))))
+                                                                MfaLoginFilter.MFA_LOGIN_URL),
+                                                PathPatternRequestMatcher.withDefaults()
+                                                        .matcher(
+                                                                HttpMethod.POST,
+                                                                "/password-reset/**"))))
                 .cors(withDefaults())
                 .httpBasic(withDefaults())
                 .formLogin(
                         form ->
-                                form.failureHandler(
-                                        new MfaLoginFailureHandler(
-                                                mfaLoginFilter,
-                                                new SimpleUrlAuthenticationFailureHandler(
-                                                        "/login?error"))))
+                                // Set on the filter, not with failureHandler(): that would make the
+                                // generated page stop answering /login?error, and the refused
+                                // request would then replace the one that sign-in returns to
+                                form.withObjectPostProcessor(
+                                        failureHandler(
+                                                new MfaLoginFailureHandler(
+                                                        mfaLoginFilter,
+                                                        // One message for every failure, so a
+                                                        // locked account is not given away
+                                                        (request, response, exception) ->
+                                                                response.sendRedirect(
+                                                                        request.getContextPath()
+                                                                                + "/login?error")))))
+                .addFilterBefore(
+                        new LoginPageResetLinkFilter(), DefaultLoginPageGeneratingFilter.class)
                 // The second step of the hosted login, after the CSRF filter
                 .addFilterBefore(mfaLoginFilter, UsernamePasswordAuthenticationFilter.class)
                 // Track login sessions per account (in the shared session store, see
@@ -256,6 +277,17 @@ public class BasicAuthWebSecurityConfiguration {
         }
 
         return http.build();
+    }
+
+    private static ObjectPostProcessor<UsernamePasswordAuthenticationFilter> failureHandler(
+            final AuthenticationFailureHandler handler) {
+        return new ObjectPostProcessor<>() {
+            @Override
+            public <O extends UsernamePasswordAuthenticationFilter> O postProcess(final O filter) {
+                filter.setAuthenticationFailureHandler(handler);
+                return filter;
+            }
+        };
     }
 
     @Bean

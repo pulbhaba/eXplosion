@@ -102,6 +102,36 @@ class MobilePkceIntegrationTest {
                 .andExpect(content().string(containsString("name=\"_csrf\"")));
     }
 
+    /** The page of a failed attempt must not replace the request that sign-in returns to. */
+    @Test
+    void login_afterAWrongPassword_stillReturnsToTheApplication() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        mockMvc.perform(authorizeRequest(challenge()).accept(MediaType.TEXT_HTML).session(session))
+                .andExpect(redirectedUrlPattern("**/login"));
+        mockMvc.perform(
+                        post("/login")
+                                .session(session)
+                                .with(csrf())
+                                .with(remoteAddr("10.0.0.77"))
+                                .param("username", "mobileuser")
+                                .param("password", "wrong"))
+                .andExpect(redirectedUrl("/login?error"));
+        mockMvc.perform(get("/login?error").accept(MediaType.TEXT_HTML).session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Invalid credentials")));
+        mockMvc.perform(
+                        post("/login")
+                                .session(session)
+                                .with(csrf())
+                                .with(remoteAddr("10.0.0.77"))
+                                .param("username", "mobileuser")
+                                .param("password", PASSWORD))
+                .andExpect(
+                        header().string(
+                                        "Location",
+                                        startsWith("http://localhost/oauth2/authorize?")));
+    }
+
     @Test
     void login_withoutCsrfToken_isRejected() throws Exception {
         mockMvc.perform(

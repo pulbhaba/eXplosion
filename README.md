@@ -68,8 +68,8 @@ What the code does today:
   and its parameters are configurable, and hashes made with bcrypt are upgraded on the user's next sign-in.
 - Password policy, account lockout after repeated failed sign-ins, and per-IP rate limiting of registration,
   password reset and login, with trusted reverse-proxy handling of `X-Forwarded-For`.
-- Password reset with pluggable notification providers: SMTP, SendGrid and Amazon SES for email, Amazon SNS for
-  SMS, and a logging provider for development.
+- Password reset with hosted pages and pluggable notification providers: SMTP, SendGrid and Amazon SES for email,
+  Amazon SNS for SMS, and a logging provider for development.
 
 **Administration and operations**
 

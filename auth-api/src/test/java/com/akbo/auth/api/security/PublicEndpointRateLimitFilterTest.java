@@ -47,6 +47,14 @@ class PublicEndpointRateLimitFilterTest {
     }
 
     @Test
+    void hostedResetFormSharesTheAllowanceOfTheApi() throws Exception {
+        assertAllowed("/public/user/bob/reset-password", "GET");
+        assertAllowed("/password-reset", "POST");
+        assertThat(perform("/password-reset", "POST").getStatus()).isEqualTo(429);
+        assertAllowed("/password-reset", "GET");
+    }
+
+    @Test
     void throttlesEmailVerificationSeparately() throws Exception {
         assertAllowed("/public/email-verification", "POST");
         assertAllowed("/public/email-verification", "POST");

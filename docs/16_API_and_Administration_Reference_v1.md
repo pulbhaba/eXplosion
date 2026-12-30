@@ -33,6 +33,7 @@ Public (no auth):
 
 - `POST /public/change-password/` — Change password given a `PasswordChangeDto`
 - `GET /public/user/{username}/reset-password` — Initiate a password reset (sends notification)
+- `GET /password-reset`, `GET /password-reset/{key}` — The hosted pages of a password reset
 - `POST /public/user/register` — Register a new user with `UserDto` (`emailAddress` required; `409` if the username
   or email address is taken)
 - `POST /public/email-verification` — Use an email verification link: `{"token": "<token from the link>"}`; `200`

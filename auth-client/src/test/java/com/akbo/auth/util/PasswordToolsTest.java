@@ -35,6 +35,19 @@ class PasswordToolsTest {
     }
 
     @Test
+    void encryptedTextIsUrlSafe_andTheOldFormStillDecrypts() {
+        SecretKey key = PasswordTools.getKeyFromPassword("myPassword", "mySalt");
+        for (int i = 0; i < 200; i++) {
+            String text = PasswordTools.encrypt(PasswordTools.urlAlgorithm, "1|KEY", key);
+            assertTrue(text.matches("[A-Za-z0-9_-]+"), text);
+            String old =
+                    java.util.Base64.getEncoder()
+                            .encodeToString(java.util.Base64.getUrlDecoder().decode(text));
+            assertEquals("1|KEY", PasswordTools.decrypt(PasswordTools.urlAlgorithm, old, key));
+        }
+    }
+
+    @Test
     void testGetKeyFromPassword_InvalidAlgorithm() {
         // This is hard to trigger unless we mock SecretKeyFactory,
         // but we can at least call it to get coverage.

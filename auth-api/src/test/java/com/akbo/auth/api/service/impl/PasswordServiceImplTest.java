@@ -52,7 +52,8 @@ class PasswordServiceImplTest {
                         passwordEncoder,
                         symKey,
                         passwordResetNotificationService,
-                        credentialRevocation);
+                        credentialRevocation,
+                        Runnable::run);
         org.springframework.test.util.ReflectionTestUtils.setField(
                 passwordService, "tokenTtl", "PT15M");
     }
@@ -73,6 +74,24 @@ class PasswordServiceImplTest {
 
         verify(passwordResetRequestRepository).save(any(PasswordChangeRequest.class));
         verify(passwordResetNotificationService).notify(eq(user), anyString());
+    }
+
+    @Test
+    void requestPasswordChange_unknownUser_sendsNothing() {
+        when(userRepository.findByUsername("nobody")).thenReturn(Optional.empty());
+
+        passwordService.RequestPasswordChange("nobody");
+
+        verifyNoInteractions(passwordResetRequestRepository, passwordResetNotificationService);
+    }
+
+    @Test
+    void requestPasswordChange_failedDelivery_isNotTold() {
+        when(userRepository.findByUsername("testuser")).thenReturn(Optional.of(new User()));
+        when(passwordResetRequestRepository.save(any(PasswordChangeRequest.class)))
+                .thenThrow(new IllegalStateException("down"));
+
+        assertDoesNotThrow(() -> passwordService.RequestPasswordChange("testuser"));
     }
 
     @Test

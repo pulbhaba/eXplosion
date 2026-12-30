@@ -54,8 +54,8 @@ public class SesPasswordResetNotificationService
     @Value("${notification.email.subject}")
     private String subject;
 
-    @Value("${notification.frontend-url}")
-    private String frontendUrl;
+    @Value("${app.auth.password-reset.link-base-url}")
+    private String linkBaseUrl;
 
     @Value("${notification.email.body-template}")
     private String bodyTemplate;
@@ -67,7 +67,7 @@ public class SesPasswordResetNotificationService
             return;
         }
 
-        final String resetLink = frontendUrl + "/password-reset/" + encryptedKey;
+        final String resetLink = linkBaseUrl + "/" + encryptedKey;
         final String recipientName =
                 (user.getFirstName() != null && !user.getFirstName().isBlank())
                         ? user.getFirstName()

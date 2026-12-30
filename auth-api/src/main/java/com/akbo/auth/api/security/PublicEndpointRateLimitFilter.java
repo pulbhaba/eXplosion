@@ -26,6 +26,7 @@ public class PublicEndpointRateLimitFilter extends OncePerRequestFilter {
     private static final String LOGIN_PATH = "/login";
     private static final String MFA_LOGIN_PATH = "/login/mfa";
     private static final String RESET_PATH_SUFFIX = "/reset-password";
+    private static final String RESET_PAGE_PATH = "/password-reset";
     private static final String EMAIL_VERIFICATION_PATH = "/public/email-verification";
 
     private final RateLimitProperties properties;
@@ -68,6 +69,10 @@ public class PublicEndpointRateLimitFilter extends OncePerRequestFilter {
         if (path.startsWith("/public/user/")
                 && path.endsWith(RESET_PATH_SUFFIX)
                 && "GET".equalsIgnoreCase(request.getMethod())) {
+            return ":password-reset";
+        }
+        // The hosted form sends the same email, so it shares that allowance
+        if (RESET_PAGE_PATH.equals(path) && "POST".equalsIgnoreCase(request.getMethod())) {
             return ":password-reset";
         }
         return null;
