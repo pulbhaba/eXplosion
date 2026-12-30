@@ -5,6 +5,31 @@ The password reset flow in the codebase is fully implemented through the
 two-step process: generating an encrypted reset token and using that token
 to set a new password.
 
+## Hosted Pages
+
+An application needs no pages of its own. Once `app.auth.password-reset.sign-in-link` is `true`, the hosted sign-in
+page links to them with "Forgot your password?". It is `false` by default, because the link is of no use until these
+two settings are made:
+
+- A notification provider. With the default, `logging`, nothing is sent.
+- `app.auth.password-reset.link-base-url`: this service's own address with `/password-reset`, so that the email leads to
+  the hosted page. By default it leads to `{notification.frontend-url}/password-reset`, a page that the application then
+  has to provide.
+
+| Address | What it does |
+|---|---|
+| `GET`, `POST /password-reset` | Asks for the username and sends the link. The answer is the same for every username. |
+| `GET`, `POST /password-reset/{key}` | Sets a new password with the key of the link. Opening the link changes nothing. |
+
+Both forms need a CSRF token. The first shares the rate limit of `GET /public/user/{username}/reset-password`.
+
+A reset also ends the lockout after too many wrong passwords, except for an account with MFA: there the lockout limits
+guesses at the code too, so it ends only with time or a completed sign-in.
+
+After a reset, "Sign in" leads to `app.auth.password-reset.sign-in-url`. The default `/login` returns to the
+application only in the browser where the sign-in was started. Set it to the application's own address if people
+often open the link on another device.
+
 ## Components Involved
 
 - `PublicController` (`auth-api/src/main/java/com/akbo/auth/api/controller/PublicController.java`)
@@ -35,19 +60,17 @@ to set a new password.
 ### Behaviour
 
 - Generates a new `PasswordChangeRequest` row with a random 18-character string.
-- Encrypts the `{requestId}|{randomString}` pair using AES/CBC with a shared key.
-- Logs the encrypted token (`requestKey`) for observability and emails it to the user through the active notification
-  service.
-  Emails are sent from the developer's configured personal SMTP account, making the feature usable without a third-party
-  provider.
-  When email delivery is disabled or no user record exists, the system falls back to logging the token only.
-- Returns `200 OK` with an empty body. Unknown usernames still trigger token generation
-  without an associated user to avoid disclosing account existence.
+- Encrypts the `{requestId}|{randomString}` pair using AES/CBC with a shared key, and encodes it as URL-safe Base64
+  without padding. Keys in standard Base64, which versions up to `v0.7.0` sent, are still accepted.
+- Sends the key through the active notification service. The `logging` provider writes it to the log instead.
+- Returns `200 OK` with an empty body before the account is looked up; the steps above run in the background. Neither
+  the answer nor its timing tells whether the account exists. A delivery that fails is logged and not reported to the
+  caller. Nothing is stored for an unknown username.
 
 ### Example (development log extract)
 
 ```
-INFO  PasswordServiceImpl - The encrypted key for password reset is: NsAq4th5PwXs2lVwQV9qgQ==
+INFO  PasswordServiceImpl - The encrypted key for password reset is: NsAq4th5PwXs2lVwQV9qgQ
 ```
 
 ## Submitting a New Password
@@ -60,7 +83,7 @@ INFO  PasswordServiceImpl - The encrypted key for password reset is: NsAq4th5PwX
 
 ```json
 {
-  "requestKey": "NsAq4th5PwXs2lVwQV9qgQ==",
+  "requestKey": "NsAq4th5PwXs2lVwQV9qgQ",
   "newPassword": "NewSecureP@55word"
 }
 ```
@@ -97,7 +120,7 @@ authorization codes and login sessions alike. Access tokens already issued stay 
 ## Data Model Notes
 
 - `PasswordChangeRequest` tracks:
-    - `user` reference (nullable when the username is unknown)
+    - `user` reference
     - `randomString`, `expired`, `passwordChanged`, and `emailNotificationSent`
 - Entities are Envers-audited, enabling traceability of reset actions.
 - `User` passwords are always stored as hashes; raw passwords never persist.
@@ -107,7 +130,10 @@ authorization codes and login sessions alike. Access tokens already issued stay 
 - **Delivery channel:** Enable a single provider by setting `notification.active-provider` to `logging`, `email`, or `sms`.
   - For `email`, configure the sub-provider via `notification.email.provider` (`smtp`, `ses`, or `sendgrid`).
   - For `sms`, configure the sub-provider via `notification.sms.provider` (currently only `sns`).
-- **Reset Link:** The notification sends a link in the format `https://{frontend-url}/password-reset/{encryptedKey}`. Configure the base via `notification.frontend-url`.
+- **Reset Link:** The notification sends `{app.auth.password-reset.link-base-url}/{encryptedKey}`. See [Hosted Pages](#hosted-pages).
+- **Slow delivery:** Requests wait in a queue of `spring.task.execution.pool.queue-capacity` (100). When it is full, a
+  request is dropped and logged as an error. SMTP connections time out after 10 seconds
+  (`spring.mail.properties.mail.smtp.*timeout`).
 - **Token lifetime:** A token expires `app.auth.password-reset-token-ttl` after its request was created.
 - **Security logging:** Logs include the encrypted token. Rotate logs or mask tokens before moving to production.
 - **Rate limiting:** The reset request endpoint is throttled per client IP by `PublicEndpointRateLimitFilter`;

@@ -139,10 +139,9 @@ The signed-in account can also read and update its own profile and change its pa
 Starts the password reset process for an existing account.
 
 - **Controller method:** `PublicController#requestPasswordReset`
-- **Behaviour:** Creates a `PasswordChangeRequest`, generates an 18-character random string, persists it, and logs the
-  encrypted `requestKey`. The active notification implementation emails the token to the user using the configured
-  personal SMTP account. When the username is unknown, a token is still generated without a linked user, avoiding user
-  enumeration at the cost of a no-op reset.
+- **Behaviour:** Answers at once, then creates a `PasswordChangeRequest` in the background and sends its encrypted key
+  through the active notification provider. The answer is the same for an unknown username. See
+  [`06_Password_Reset_v1.md`](06_Password_Reset_v1.md).
 - **Success response:** `200 OK` with no body.
 
 ### POST `/public/change-password/`

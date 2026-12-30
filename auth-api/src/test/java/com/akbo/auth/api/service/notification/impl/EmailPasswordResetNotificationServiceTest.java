@@ -19,7 +19,7 @@ class EmailPasswordResetNotificationServiceTest {
 
         ReflectionTestUtils.setField(service, "fromAddress", "from@example.com");
         ReflectionTestUtils.setField(service, "subject", "Subject");
-        ReflectionTestUtils.setField(service, "frontendUrl", "http://frontend");
+        ReflectionTestUtils.setField(service, "linkBaseUrl", "http://frontend/password-reset");
         ReflectionTestUtils.setField(service, "bodyTemplate", "%s %s");
 
         User user = new User();

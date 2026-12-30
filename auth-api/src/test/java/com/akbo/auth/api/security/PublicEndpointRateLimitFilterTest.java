@@ -47,6 +47,28 @@ class PublicEndpointRateLimitFilterTest {
     }
 
     @Test
+    void hostedResetFormSharesTheAllowanceOfTheApi() throws Exception {
+        assertAllowed("/public/user/bob/reset-password", "GET");
+        assertAllowed("/password-reset", "POST");
+        assertThat(perform("/password-reset", "POST").getStatus()).isEqualTo(429);
+        assertAllowed("/password-reset", "GET");
+    }
+
+    @Test
+    void anotherSpellingOfTheAddressDoesNotAvoidTheLimit() throws Exception {
+        assertAllowed("/password-reset", "POST");
+        assertAllowed("/%70assword-reset", "POST");
+        assertThat(perform("/password%2Dreset", "POST").getStatus()).isEqualTo(429);
+        assertThat(perform("/public/user/bob/reset-password", "HEAD").getStatus()).isEqualTo(429);
+
+        assertAllowed("/login", "POST");
+        MockHttpServletRequest inContext = request("/auth/%6Cogin", "POST");
+        inContext.setContextPath("/auth");
+        filter.doFilter(inContext, new MockHttpServletResponse(), new MockFilterChain());
+        assertThat(perform("/login", "POST").getStatus()).isEqualTo(429);
+    }
+
+    @Test
     void throttlesEmailVerificationSeparately() throws Exception {
         assertAllowed("/public/email-verification", "POST");
         assertAllowed("/public/email-verification", "POST");

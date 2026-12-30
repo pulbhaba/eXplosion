@@ -65,7 +65,7 @@ flowchart TD
 
 Three Spring Security filter chains split the HTTP surface. The first chain whose matcher fits a request handles
 it. `PublicEndpointRateLimitFilter` runs as a servlet filter in front of them and limits `POST /public/user/register`,
-`POST /login`, and `GET /public/user/{username}/reset-password` per remote IP address
+`POST /login`, and `GET /public/user/{username}/reset-password` with `POST /password-reset` per remote IP address
 (`request.getRemoteAddr()`). Behind a reverse proxy, Tomcat's `RemoteIpValve` (`server.forward-headers-strategy=native`)
 replaces that address with the right-most untrusted `X-Forwarded-For` entry, but only when the immediate peer
 matches `server.tomcat.remoteip.internal-proxies` (env `APP_AUTH_TRUSTED_PROXIES`, default loopback only). From
@@ -332,10 +332,12 @@ The eXplosion service is organized as a multi-module Gradle project:
 - Default roles are assigned to the new user.
 
 ### 3. Password Reset
-- User requests a reset via `/public/user/{username}/reset-password`.
+- User requests a reset on the hosted page `/password-reset`, or a client does via
+  `/public/user/{username}/reset-password`.
 - `auth-api` generates a secure token and saves a `PasswordChangeRequest`.
 - A notification is sent via the active provider (e.g., Email, SMS, or Log).
-- User completes the reset by providing a new password and the token to `/public/change-password/`. The token works
+- User completes the reset by providing a new password and the token, on the hosted page `/password-reset/{key}` or
+  through `/public/change-password/`. The token works
   once and only within `app.auth.password-reset-token-ttl`; the reset expires the account's other open tokens,
   deletes all its stored authorizations (refresh tokens stop working) and expires its login sessions, exactly like
   `PUT /user/me/password`. Access tokens already issued stay valid until they expire.

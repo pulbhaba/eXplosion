@@ -69,6 +69,10 @@ consumers should use the authorization code flow with PKCE. The `albedo` profile
 **CORS.** `app.auth.cors.allowed-origins` lists the browser origins that may call the service. It is empty by
 default and a wildcard is refused under `prod`.
 
+**Password reset.** To offer the hosted reset pages, choose a notification provider, set
+`app.auth.password-reset.link-base-url` to this service's address with `/password-reset`, and turn on
+`app.auth.password-reset.sign-in-link`. See [Hosted pages](06_Password_Reset_v1.md#hosted-pages).
+
 **Email verification and social account linking.** Set `app.auth.email-verification.link-base-url` to a page of
 your application that reads the token from its URL and posts it to `POST /public/email-verification`; tune
 `token-ttl` (default `PT24H`) and `resend-interval` (default `PT1M`), and brand the message with

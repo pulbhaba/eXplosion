@@ -37,3 +37,8 @@ d98012f1296bae91951aa3a050c37de4ee851d43:api.http:generic-api-key:47
 8391d6eb32bb5517996b1f23611f43ed695a1b4d:README.md:curl-auth-user:139
 8391d6eb32bb5517996b1f23611f43ed695a1b4d:docs/16_API_and_Administration_Reference_v1.md:curl-auth-user:164
 8391d6eb32bb5517996b1f23611f43ed695a1b4d:docs/15_Configuration_and_Deployment_Reference_v1.md:curl-auth-user:97
+#
+# Reviewed 2026-12-30 (#116): the made-up reset key in the docs/06 examples,
+# already listed above, now without its Base64 padding.
+596c4620a8b697f7a083dfef45f9f5ca28e98d9f:docs/06_Password_Reset_v1.md:generic-api-key:67
+596c4620a8b697f7a083dfef45f9f5ca28e98d9f:docs/06_Password_Reset_v1.md:generic-api-key:80

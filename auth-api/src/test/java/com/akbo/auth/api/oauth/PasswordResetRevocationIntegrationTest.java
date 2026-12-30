@@ -217,10 +217,15 @@ class PasswordResetRevocationIntegrationTest {
 
     /** Requests a reset and builds the key the notification would deliver. */
     private String requestResetKey(String username) throws Exception {
+        long before = passwordResetRequestRepository.count();
         mockMvc.perform(
                         get("/public/user/" + username + "/reset-password")
                                 .with(remoteAddr(nextAddress())))
                 .andExpect(status().isOk());
+        // The request is handled in the background
+        for (int i = 0; i < 200 && passwordResetRequestRepository.count() == before; i++) {
+            Thread.sleep(25);
+        }
         PasswordChangeRequest request = latestRequest(username);
         return PasswordTools.encrypt(
                 PasswordTools.urlAlgorithm,

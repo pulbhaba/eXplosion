@@ -1,5 +1,6 @@
 package com.akbo.auth.api.service.impl;
 
+import com.akbo.auth.api.mfa.MfaService;
 import com.akbo.auth.api.service.PasswordService;
 import com.akbo.auth.api.service.notification.PasswordResetNotificationService;
 import com.akbo.auth.dao.entity.PasswordChangeRequest;
@@ -14,12 +15,15 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.java.Log;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.task.TaskExecutor;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Map;
+import java.util.logging.Level;
 
 import javax.crypto.SecretKey;
 
@@ -35,6 +39,8 @@ public class PasswordServiceImpl implements PasswordService {
     private final SecretKey symKey;
     private final PasswordResetNotificationService passwordResetNotificationService;
     private final CredentialRevocation credentialRevocation;
+    private final TaskExecutor applicationTaskExecutor;
+    private final MfaService mfaService;
 
     @Value("${app.auth.password-reset-token-ttl:PT15M}")
     private String tokenTtl;
@@ -88,6 +94,13 @@ public class PasswordServiceImpl implements PasswordService {
                         .orElseThrow(PasswordServiceImpl::invalidRequest);
         final User user = resetRequest.getUser();
         user.setPassword(passwordEncoder.encode(newPassword));
+        // People often reset after too many wrong passwords. With MFA the lock also limits guesses
+        // at the code, so only a completed sign-in or time ends it. A lock without an end stays.
+        if (user.getLockedUntil() != null && !mfaService.isEnabled(user.getUsername())) {
+            user.setFailedLoginAttempts(0);
+            user.setAccountNonLocked(true);
+            user.setLockedUntil(null);
+        }
         userRepository.save(user);
         for (PasswordChangeRequest other :
                 passwordResetRequestRepository.findByUserAndIdNot(user, resetRequest.getId())) {
@@ -137,32 +150,41 @@ public class PasswordServiceImpl implements PasswordService {
         return LocalDateTime.now().isAfter(expiryTime);
     }
 
+    /**
+     * Returns before the account is even looked up. Neither the answer nor the time it takes can
+     * then tell whether the account exists, has an address, or could be reached.
+     */
     @Override
     public void RequestPasswordChange(final String username) {
-        final var request = new PasswordChangeRequest();
-        final var userOptional = userRepository.findByUsername(username);
-
-        // Always generate a random string and "encrypt" it to maintain consistent timing
-        // even if the user doesn't exist.
-        String randomString = PasswordTools.generateRandomString();
-        request.setRandomString(randomString);
-
-        if (userOptional.isPresent()) {
-            request.setUser(userOptional.get());
-            final var savedRequest = passwordResetRequestRepository.save(request);
-            final var idAndString =
-                    String.join(
-                            "|", savedRequest.getId().toString(), savedRequest.getRandomString());
-            final var encryptedKey =
-                    PasswordTools.encrypt(PasswordTools.urlAlgorithm, idAndString, symKey);
-
-            passwordResetNotificationService.notify(userOptional.get(), encryptedKey);
-        } else {
-            // Log for debugging but don't reveal to the user
-            log.info("Password reset requested for non-existent user: " + username);
-            // Simulate work to prevent timing attacks
-            PasswordTools.encrypt(PasswordTools.urlAlgorithm, "0|" + randomString, symKey);
-            passwordResetNotificationService.notify(null, "dummy-key");
+        try {
+            applicationTaskExecutor.execute(
+                    () -> {
+                        try {
+                            createAndSend(username);
+                        } catch (RuntimeException ex) {
+                            log.log(Level.SEVERE, "Password reset request failed", ex);
+                        }
+                    });
+        } catch (TaskRejectedException ex) {
+            log.log(Level.SEVERE, "Password reset request dropped: too many are waiting", ex);
         }
+    }
+
+    private void createAndSend(final String username) {
+        final User user = userRepository.findByUsername(username).orElse(null);
+        if (user == null) {
+            log.info("Password reset requested for an account that does not exist");
+            return;
+        }
+        final var request = new PasswordChangeRequest();
+        request.setRandomString(PasswordTools.generateRandomString());
+        request.setUser(user);
+        final var saved = passwordResetRequestRepository.save(request);
+        final String key =
+                PasswordTools.encrypt(
+                        PasswordTools.urlAlgorithm,
+                        saved.getId() + "|" + saved.getRandomString(),
+                        symKey);
+        passwordResetNotificationService.notify(user, key);
     }
 }

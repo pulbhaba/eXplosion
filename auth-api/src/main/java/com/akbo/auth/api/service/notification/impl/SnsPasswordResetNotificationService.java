@@ -44,8 +44,8 @@ public class SnsPasswordResetNotificationService implements PasswordResetNotific
     @Value("${notification.aws.secret-key}")
     private String secretKey;
 
-    @Value("${notification.frontend-url}")
-    private String frontendUrl;
+    @Value("${app.auth.password-reset.link-base-url}")
+    private String linkBaseUrl;
 
     @Override
     public void notify(final User user, final String encryptedKey) {
@@ -60,7 +60,7 @@ public class SnsPasswordResetNotificationService implements PasswordResetNotific
             return;
         }
 
-        final String resetLink = frontendUrl + "/password-reset/" + encryptedKey;
+        final String resetLink = linkBaseUrl + "/" + encryptedKey;
         final String message = "Reset your password: " + resetLink;
 
         try (SnsClient client =

@@ -70,7 +70,8 @@ public class PasswordTools {
             byte[] combined = new byte[iv.length + cipherText.length];
             System.arraycopy(iv, 0, combined, 0, iv.length);
             System.arraycopy(cipherText, 0, combined, iv.length, cipherText.length);
-            return Base64.getEncoder().encodeToString(combined);
+            // URL-safe: the result is a path segment of the emailed link
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(combined);
         } catch (Exception e) {
             throw new RuntimeException("Encryption failed.", e);
         }
@@ -81,7 +82,9 @@ public class PasswordTools {
 
         Cipher cipher;
         try {
-            byte[] combined = Base64.getDecoder().decode(cipherText);
+            // Also accepts the standard alphabet, which links sent by older versions use
+            byte[] combined =
+                    Base64.getUrlDecoder().decode(cipherText.replace('+', '-').replace('/', '_'));
             cipher = Cipher.getInstance(algorithm);
             int ivLength = cipher.getBlockSize();
             byte[] iv = new byte[ivLength];

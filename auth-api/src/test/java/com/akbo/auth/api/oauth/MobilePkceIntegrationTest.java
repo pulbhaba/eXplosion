@@ -2,6 +2,7 @@ package com.akbo.auth.api.oauth;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -99,7 +100,39 @@ class MobilePkceIntegrationTest {
     void loginPage_isServedWithCsrfToken() throws Exception {
         mockMvc.perform(get("/login").accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("name=\"_csrf\"")));
+                .andExpect(content().string(containsString("name=\"_csrf\"")))
+                // Offered only once the deployment turns it on
+                .andExpect(content().string(not(containsString("password-reset"))));
+    }
+
+    /** The page of a failed attempt must not replace the request that sign-in returns to. */
+    @Test
+    void login_afterAWrongPassword_stillReturnsToTheApplication() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        mockMvc.perform(authorizeRequest(challenge()).accept(MediaType.TEXT_HTML).session(session))
+                .andExpect(redirectedUrlPattern("**/login"));
+        mockMvc.perform(
+                        post("/login")
+                                .session(session)
+                                .with(csrf())
+                                .with(remoteAddr("10.0.0.77"))
+                                .param("username", "mobileuser")
+                                .param("password", "wrong"))
+                .andExpect(redirectedUrl("/login?error"));
+        mockMvc.perform(get("/login?error").accept(MediaType.TEXT_HTML).session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Invalid credentials")));
+        mockMvc.perform(
+                        post("/login")
+                                .session(session)
+                                .with(csrf())
+                                .with(remoteAddr("10.0.0.77"))
+                                .param("username", "mobileuser")
+                                .param("password", PASSWORD))
+                .andExpect(
+                        header().string(
+                                        "Location",
+                                        startsWith("http://localhost/oauth2/authorize?")));
     }
 
     @Test
