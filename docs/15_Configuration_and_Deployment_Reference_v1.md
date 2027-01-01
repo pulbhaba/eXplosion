@@ -344,6 +344,14 @@ Password reset (see [`06_Password_Reset_v1.md`](06_Password_Reset_v1.md#hosted-p
 - `app.auth.password-reset.sign-in-url` (env: `APP_AUTH_PASSWORD_RESET_SIGN_IN_URL`, default: `/login`): where the
   hosted page leads after a reset. A path of this service, or an application's address.
 
+Direct visits:
+
+- `app.auth.application-sign-in-url` (env: `APP_AUTH_APPLICATION_SIGN_IN_URL`, default: empty): the application's
+  address that starts a sign-in, for example `https://app.example.com/auth/login`. `GET /`, and `GET /login` with no
+  application waiting, redirect there. It must be an absolute `http` or `https` address, or startup fails. Use an
+  address that leads on to `/oauth2/authorize`, not this service's own `/login`. Empty changes nothing: a direct
+  visitor signs in and ends on `/`, which is `404`.
+
 Email verification and social account linking (#93; see
 [`07_Security_Considerations_v1.md`](07_Security_Considerations_v1.md#email-verification) and
 [`11_Social_Login_v1.md`](11_Social_Login_v1.md#account-linking-policy)):
