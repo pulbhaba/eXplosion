@@ -9,7 +9,9 @@ import com.akbo.auth.api.oauth.publicclient.PublicClientRefreshAuthenticationCon
 import com.akbo.auth.api.oauth.publicclient.PublicClientRefreshAuthenticationProvider;
 import com.akbo.auth.api.oauth.publicclient.PublicClientRefreshTokenGenerator;
 import com.akbo.auth.api.security.AuthorizePromptFilter;
+import com.akbo.auth.api.security.DirectVisitFilter;
 import com.akbo.auth.api.security.ExpiredLoginSessionFilter;
+import com.akbo.auth.api.security.SignedOutPageHandler;
 import com.akbo.auth.api.security.mfa.MfaCodeVerifier;
 import com.akbo.auth.api.service.TokenLogoutService;
 import com.akbo.auth.api.service.UserService;
@@ -88,7 +90,8 @@ public class AuthorizationServerConfiguration {
             final RegisteredClientRepository registeredClientRepository,
             final AuthorizationServerSettings authorizationServerSettings,
             final SessionRegistry sessionRegistry,
-            final UserService userService)
+            final UserService userService,
+            @Value("${" + DirectVisitFilter.PROPERTY + "}") final String applicationSignInUrl)
             throws Exception {
         OAuth2AuthorizationServerConfiguration.applyDefaultSecurity(http);
         http.cors(Customizer.withDefaults());
@@ -122,6 +125,13 @@ public class AuthorizationServerConfiguration {
                                                     endpoint.providerConfigurationCustomizer(
                                                             AuthorizationServerConfiguration
                                                                     ::advertiseScopes))
+                                    .logoutEndpoint(
+                                            endpoint -> {
+                                                if (!applicationSignInUrl.isBlank()) {
+                                                    endpoint.logoutResponseHandler(
+                                                            new SignedOutPageHandler());
+                                                }
+                                            })
                                     .userInfoEndpoint(
                                             userInfo ->
                                                     userInfo.userInfoMapper(

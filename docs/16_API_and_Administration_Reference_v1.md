@@ -94,6 +94,10 @@ are in [`04_Roles_and_Permissions_v1.md`](04_Roles_and_Permissions_v1.md).
 Hosted login:
 
 - `GET /login` and `POST /login` — Sign-in form (CSRF protected)
+- `GET /` and `GET /login` with no application waiting — With `app.auth.application-sign-in-url` set, a redirect to
+  the application's sign-in address. `/login` first checks, with one redirect to `/login?direct`, that the browser
+  keeps the session cookie; a browser that does not gets a page that asks to allow cookies, so it is never
+  redirected endlessly.
 - `GET /login/mfa` and `POST /login/mfa` — Second step for an account with two-step sign-in. After a correct
   password the session is not signed in yet; it holds a pending step for 5 minutes and redirects here. The form
   posts `code` (authenticator or recovery code) with the `_csrf` token. A correct code rotates the session id,

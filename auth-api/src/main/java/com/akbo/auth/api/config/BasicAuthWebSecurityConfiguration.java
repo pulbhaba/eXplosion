@@ -3,6 +3,8 @@ package com.akbo.auth.api.config;
 import static org.springframework.security.config.Customizer.withDefaults;
 import com.akbo.auth.api.oauth.AccountJwtAuthenticationConverter;
 import com.akbo.auth.api.oauth.AccountNameClaim;
+import com.akbo.auth.api.security.DirectVisitFilter;
+import com.akbo.auth.api.security.LoginPageQueryFilter;
 import com.akbo.auth.api.security.LoginPageResetLinkFilter;
 import com.akbo.auth.api.security.mfa.MfaCodeVerifier;
 import com.akbo.auth.api.security.mfa.MfaEnforcingAuthenticationProvider;
@@ -86,6 +88,9 @@ public class BasicAuthWebSecurityConfiguration {
 
     @Value("${app.auth.password-reset.sign-in-link}")
     private boolean passwordResetSignInLink;
+
+    @Value("${" + DirectVisitFilter.PROPERTY + "}")
+    private String applicationSignInUrl;
 
     /**
      * The JSON API under {@code /admin/**} and {@code /user/**} accepts bearer tokens only. It is
@@ -247,6 +252,13 @@ public class BasicAuthWebSecurityConfiguration {
                                         jwt ->
                                                 jwt.jwtAuthenticationConverter(
                                                         accountJwtAuthenticationConverter)));
+
+        if (!applicationSignInUrl.isBlank()) {
+            http.addFilterBefore(
+                    new DirectVisitFilter(applicationSignInUrl),
+                    DefaultLoginPageGeneratingFilter.class);
+        }
+        http.addFilterBefore(new LoginPageQueryFilter(), DefaultLoginPageGeneratingFilter.class);
 
         if (passwordResetSignInLink) {
             http.addFilterBefore(

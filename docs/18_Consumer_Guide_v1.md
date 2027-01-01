@@ -73,6 +73,10 @@ default and a wildcard is refused under `prod`.
 `app.auth.password-reset.link-base-url` to this service's address with `/password-reset`, and turn on
 `app.auth.password-reset.sign-in-link`. See [Hosted pages](06_Password_Reset_v1.md#hosted-pages).
 
+**Direct visits.** Set `app.auth.application-sign-in-url` to your application's address that starts a sign-in, so that
+someone who opens this service's `/` or `/login` ends in your application instead of on a `404`. See
+[the setting](15_Configuration_and_Deployment_Reference_v1.md#other-settings).
+
 **Email verification and social account linking.** Set `app.auth.email-verification.link-base-url` to a page of
 your application that reads the token from its URL and posts it to `POST /public/email-verification`; tune
 `token-ttl` (default `PT24H`) and `resend-interval` (default `PT1M`), and brand the message with

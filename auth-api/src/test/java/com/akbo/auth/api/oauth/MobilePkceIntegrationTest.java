@@ -105,6 +105,28 @@ class MobilePkceIntegrationTest {
                 .andExpect(content().string(not(containsString("password-reset"))));
     }
 
+    /** Where a second step that took too long leads: the sign-in starts again, same target. */
+    @Test
+    void login_afterAnExpiredSecondStep_stillReturnsToTheApplication() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        mockMvc.perform(authorizeRequest(challenge()).accept(MediaType.TEXT_HTML).session(session))
+                .andExpect(redirectedUrlPattern("**/login"));
+        mockMvc.perform(get("/login?expired").accept(MediaType.TEXT_HTML).session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("name=\"_csrf\"")));
+        mockMvc.perform(
+                        post("/login")
+                                .session(session)
+                                .with(csrf())
+                                .with(remoteAddr("10.0.0.78"))
+                                .param("username", "mobileuser")
+                                .param("password", PASSWORD))
+                .andExpect(
+                        header().string(
+                                        "Location",
+                                        startsWith("http://localhost/oauth2/authorize?")));
+    }
+
     /** The page of a failed attempt must not replace the request that sign-in returns to. */
     @Test
     void login_afterAWrongPassword_stillReturnsToTheApplication() throws Exception {
