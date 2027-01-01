@@ -112,7 +112,8 @@ GET /connect/logout?id_token_hint=<id_token>
 - `id_token_hint` is required: an ID token this server issued to the client.
 - `post_logout_redirect_uri` is optional. It must exactly match one of the client's
   `post-logout-redirect-uris`; any other value is refused with `400 invalid_request` and no redirect, so the
-  endpoint cannot be used as an open redirect. Without it the browser is sent to `/`.
+  endpoint cannot be used as an open redirect. Without it the browser is sent to `/`, or, with
+  `app.auth.application-sign-in-url` set, to a page that says the person is signed out.
 - `state` is returned unchanged on the redirect.
 - When the browser's session belongs to the ID token's account and session (`sid`), that session is invalidated.
   This works for both subject types.

@@ -349,8 +349,9 @@ Direct visits:
 - `app.auth.application-sign-in-url` (env: `APP_AUTH_APPLICATION_SIGN_IN_URL`, default: empty): the application's
   address that starts a sign-in, for example `https://app.example.com/auth/login`. `GET /`, and `GET /login` with no
   application waiting, redirect there. It must be an absolute `http` or `https` address, or startup fails. Use an
-  address that leads on to `/oauth2/authorize`, not this service's own `/login`. Empty changes nothing: a direct
-  visitor signs in and ends on `/`, which is `404`.
+  address that leads on to `/oauth2/authorize`, not this service's own `/login`. `/login?logout`, and end-session
+  without a `post_logout_redirect_uri`, then show that the person is signed out, with a link to this address. Empty
+  changes nothing: a direct visitor signs in and ends on `/`, which is `404`.
 
 Email verification and social account linking (#93; see
 [`07_Security_Considerations_v1.md`](07_Security_Considerations_v1.md#email-verification) and

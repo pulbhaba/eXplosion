@@ -47,13 +47,18 @@ import java.util.regex.Pattern;
         properties = {
             "spring.datasource.url=jdbc:h2:mem:direct-visit;DB_CLOSE_DELAY=-1;MODE=MYSQL",
             // Every test signs in from the same address
-            "app.auth.rate-limit.max-requests=100"
+            "app.auth.rate-limit.max-requests=100",
+            "app.auth.clients[0].client-id=direct-app",
+            "app.auth.clients[0].type=public",
+            "app.auth.clients[0].grant-types=authorization_code",
+            "app.auth.clients[0].redirect-uris=" + DirectVisitIntegrationTest.CALLBACK,
+            "app.auth.clients[0].scopes=openid"
         })
 @DirtiesContext
 class DirectVisitIntegrationTest {
 
     private static final String PASSWORD = "AdminPassword1!";
-    private static final String CALLBACK = "org.akbo.albedo.novels:/oauth2redirect";
+    static final String CALLBACK = "org.example.app:/callback";
     private static final Pattern CSRF_FIELD =
             Pattern.compile("name=\"_csrf\"[^>]*value=\"([^\"]+)\"");
 
@@ -98,7 +103,7 @@ class DirectVisitIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/", "/login", "/login?from=bookmark"})
+    @ValueSource(strings = {"/", "/login", "/login?from=bookmark", "/login?error", "/no-such-page"})
     void directVisit_endsInTheApplicationAfterOnePassword(final String address) throws Exception {
         Browser browser = new Browser(true);
 
@@ -127,9 +132,10 @@ class DirectVisitIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"/", "/login"})
-    void blockedCookies_showTheSignInPageInsteadOfAnEndlessRedirect(final String address)
-            throws Exception {
-        assertSignInPage(new Browser(false).open(address));
+    void blockedCookies_areNamedInsteadOfAnEndlessRedirect(final String address) throws Exception {
+        HttpResponse<String> page = new Browser(false).open(address);
+        assertThat(page.statusCode()).isEqualTo(200);
+        assertThat(page.body()).contains("Allow cookies").doesNotContain("<form");
         assertThat(SIGN_INS_STARTED).hasValueLessThanOrEqualTo(1);
     }
 
@@ -156,6 +162,38 @@ class DirectVisitIntegrationTest {
         assertThat(SIGN_INS_STARTED).hasValue(1);
     }
 
+    @Test
+    void adminPage_isStillReturnedTo() throws Exception {
+        Browser browser = new Browser(true);
+        HttpResponse<String> page = browser.open("/actuator/metrics");
+        assertSignInPage(page);
+        assertThat(SIGN_INS_STARTED).hasValue(0);
+        assertThat(browser.submit(page, newUser(), PASSWORD).uri().getPath())
+                .isEqualTo("/actuator/metrics");
+    }
+
+    /** Signed out of any application, without an address to return to. */
+    @Test
+    void endSession_saysSoAndLeadsBackAfterOnePassword() throws Exception {
+        Browser browser = new Browser(true);
+        String username = newUser();
+        String callback = browser.signIn(browser.open(URI.create(authorize())), username, PASSWORD);
+
+        HttpResponse<String> page =
+                browser.open("/connect/logout?id_token_hint=" + browser.idToken(callback));
+        assertThat(page.statusCode()).isEqualTo(200);
+        assertThat(page.uri().toString()).endsWith("/login?logout");
+        assertThat(page.body()).contains("You have been signed out").doesNotContain("<form");
+        assertThat(SIGN_INS_STARTED).hasValue(0);
+
+        Matcher link = Pattern.compile("href=\"([^\"]+)\"").matcher(page.body());
+        assertThat(link.find()).isTrue();
+        HttpResponse<String> form = browser.open(URI.create(link.group(1)));
+        assertSignInPage(form);
+        assertThat(browser.signIn(form, username, PASSWORD)).startsWith(CALLBACK + "?code=");
+        assertThat(SIGN_INS_STARTED).hasValue(1);
+    }
+
     private static void assertSignInPage(final HttpResponse<String> response) {
         assertThat(response.statusCode()).as("%s", response.uri()).isEqualTo(200);
         assertThat(response.body()).contains("name=\"username\"", "name=\"_csrf\"");
@@ -164,7 +202,7 @@ class DirectVisitIntegrationTest {
     private static String authorize() {
         return "http://127.0.0.1:"
                 + servicePort
-                + "/oauth2/authorize?response_type=code&client_id=albedo-mobile&scope=read"
+                + "/oauth2/authorize?response_type=code&client_id=direct-app&scope=openid"
                 + "&prompt=login&state=s1&redirect_uri="
                 + CALLBACK
                 + "&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
@@ -221,6 +259,28 @@ class DirectVisitIntegrationTest {
             return last.headers()
                     .firstValue("Location")
                     .orElse(last.statusCode() + " at " + last.uri() + "\n" + last.body());
+        }
+
+        /** Exchanges the code of a callback address, as the application does. */
+        String idToken(final String callback) throws Exception {
+            Matcher code = Pattern.compile("[?&]code=([^&]+)").matcher(callback);
+            assertThat(code.find()).as(callback).isTrue();
+            String form =
+                    "grant_type=authorization_code&client_id=direct-app&code="
+                            + code.group(1)
+                            + "&redirect_uri="
+                            + encode(CALLBACK)
+                            + "&code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+            HttpResponse<String> tokens =
+                    send(
+                            HttpRequest.newBuilder(
+                                            URI.create(
+                                                    "http://127.0.0.1:" + port + "/oauth2/token"))
+                                    .header("Content-Type", "application/x-www-form-urlencoded")
+                                    .POST(HttpRequest.BodyPublishers.ofString(form)));
+            Matcher token = Pattern.compile("\"id_token\":\"([^\"]+)\"").matcher(tokens.body());
+            assertThat(token.find()).as(tokens.body()).isTrue();
+            return token.group(1);
         }
 
         private HttpResponse<String> post(
