@@ -26,6 +26,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.session.jdbc.JdbcIndexedSessionRepository;
@@ -132,6 +134,17 @@ class MfaSocialLoginIntegrationTest {
         assertThat(result.getResponse().getRedirectedUrl(), is("/"));
         assertThat(authenticated(session), is(true));
         assertThat(pending(session), nullValue());
+        // Roles only: the previous release cannot read the framework's FACTOR_ authorities
+        SecurityContext context =
+                storedAttribute(
+                        sessionRepository,
+                        session,
+                        HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+        assertThat(
+                context.getAuthentication().getAuthorities().stream()
+                        .map(GrantedAuthority::getAuthority)
+                        .toList(),
+                is(List.of("ROLE_USER")));
     }
 
     @Test

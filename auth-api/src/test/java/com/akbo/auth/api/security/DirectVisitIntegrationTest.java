@@ -151,6 +151,34 @@ class DirectVisitIntegrationTest {
         assertThat(browser.signIn(page, newUser(), PASSWORD)).startsWith(CALLBACK + "?code=");
     }
 
+    /** A form that was open for too long is refused, and the application still waits. */
+    @Test
+    void staleForm_stillReturnsToTheWaitingApplication() throws Exception {
+        Browser browser = new Browser(true);
+        HttpResponse<String> page = browser.open(URI.create(authorize()));
+
+        HttpResponse<String> again =
+                browser.follow(browser.post(page.uri(), "stale", newUser(), PASSWORD));
+        assertSignInPage(again);
+
+        assertThat(browser.signIn(again, newUser(), PASSWORD)).startsWith(CALLBACK + "?code=");
+        assertThat(SIGN_INS_STARTED).hasValue(0);
+    }
+
+    @Test
+    void refusedPost_startsNoSession() throws Exception {
+        HttpResponse<String> refused =
+                new Browser(true)
+                        .send(
+                                HttpRequest.newBuilder(
+                                                URI.create(
+                                                        "http://127.0.0.1:"
+                                                                + port
+                                                                + "/public/no-such-page"))
+                                        .POST(HttpRequest.BodyPublishers.noBody()));
+        assertThat(refused.headers().allValues("Set-Cookie")).isEmpty();
+    }
+
     /** The session still holds the request of the finished sign-in, which must not be repeated. */
     @Test
     void visitWhenSignedIn_startsANewSignIn() throws Exception {
@@ -288,15 +316,21 @@ class DirectVisitIntegrationTest {
                 throws Exception {
             Matcher csrf = CSRF_FIELD.matcher(page.body());
             assertThat(csrf.find()).isTrue();
+            return post(page.uri(), csrf.group(1), username, password);
+        }
+
+        private HttpResponse<String> post(
+                final URI page, final String csrf, final String username, final String password)
+                throws Exception {
             String form =
                     "_csrf="
-                            + encode(csrf.group(1))
+                            + encode(csrf)
                             + "&username="
                             + encode(username)
                             + "&password="
                             + encode(password);
             return send(
-                    HttpRequest.newBuilder(page.uri().resolve("/login"))
+                    HttpRequest.newBuilder(page.resolve("/login"))
                             .header("Content-Type", "application/x-www-form-urlencoded")
                             .POST(HttpRequest.BodyPublishers.ofString(form)));
         }

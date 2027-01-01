@@ -5,6 +5,8 @@ import com.akbo.auth.api.oauth.AccountJwtAuthenticationConverter;
 import com.akbo.auth.api.oauth.AccountNameClaim;
 import com.akbo.auth.api.security.BearerChallengeEntryPoint;
 import com.akbo.auth.api.security.DirectVisitFilter;
+import com.akbo.auth.api.security.ErrorPageRequestCache;
+import com.akbo.auth.api.security.FactorAuthorities;
 import com.akbo.auth.api.security.LoginPageQueryFilter;
 import com.akbo.auth.api.security.LoginPageResetLinkFilter;
 import com.akbo.auth.api.security.mfa.MfaCodeVerifier;
@@ -51,6 +53,8 @@ import org.springframework.security.core.userdetails.UserDetailsPasswordService;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
+import org.springframework.security.oauth2.client.web.OAuth2LoginAuthenticationFilter;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
@@ -272,6 +276,7 @@ public class BasicAuthWebSecurityConfiguration {
                                                         jwt.jwtAuthenticationConverter(
                                                                 accountJwtAuthenticationConverter)));
 
+        http.with(ErrorPageRequestCache.configurer(), withDefaults());
         http.getConfigurer(DefaultLoginPageConfigurer.class)
                 .withObjectPostProcessor(editableUsername());
         if (!applicationSignInUrl.isBlank()) {
@@ -294,6 +299,7 @@ public class BasicAuthWebSecurityConfiguration {
                 http.oauth2Login(
                         oauth2 ->
                                 oauth2.withObjectPostProcessor(fullLoginPageUrl())
+                                        .withObjectPostProcessor(socialLoginWithoutFactors())
                                         .userInfoEndpoint(
                                                 // OAuth 2.0 and OpenID Connect providers alike
                                                 // reach local accounts
@@ -358,6 +364,22 @@ public class BasicAuthWebSecurityConfiguration {
             public <O extends DefaultLoginPageGeneratingFilter> O postProcess(final O page) {
                 page.setSecurityContextHolderStrategy(new NobodySignedIn());
                 return page;
+            }
+        };
+    }
+
+    private static ObjectPostProcessor<OAuth2LoginAuthenticationFilter>
+            socialLoginWithoutFactors() {
+        return new ObjectPostProcessor<>() {
+            @Override
+            public <O extends OAuth2LoginAuthenticationFilter> O postProcess(final O filter) {
+                filter.setAuthenticationResultConverter(
+                        login ->
+                                new OAuth2AuthenticationToken(
+                                        login.getPrincipal(),
+                                        FactorAuthorities.without(login.getAuthorities()),
+                                        login.getClientRegistration().getRegistrationId()));
+                return filter;
             }
         };
     }
