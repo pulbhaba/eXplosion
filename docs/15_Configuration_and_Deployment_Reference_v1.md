@@ -50,9 +50,10 @@ This needs a local MySQL server with the `auth` database (see Prerequisites).
 The local Docker Compose stack lives in the
 [`albedo-infrastructure`](https://github.com/pulbhaba/albedo-infrastructure)
 repository, so this repository has no Compose file of its own. The stack runs
-MySQL, auth-api, novels-api, and the frontend. It builds auth-api from
-`auth-api/Dockerfile` in the sibling `backend/auth` checkout, so keep the
-workspace layout with `infrastructure/` and `backend/auth/` side by side.
+MySQL, auth-api, novels-api, and the frontend. It runs the eXplosion release
+pinned in the [albedo-auth](https://github.com/pulbhaba/albedo-auth) overlay, not
+this source. The albedo-infrastructure README shows how to point it at a source
+checkout.
 
 From the workspace root:
 
