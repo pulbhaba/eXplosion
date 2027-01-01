@@ -15,7 +15,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpStatusCodeException.class)
     public ResponseEntity<ErrorDto> handleException(HttpStatusCodeException e) {
         final ErrorDto error = new ErrorDto();
-        error.setStatusCode(e.getRawStatusCode());
+        error.setStatusCode(e.getStatusCode().value());
         error.setMessage(e.getStatusText());
         error.putItem("error", e.getMessage());
         return new ResponseEntity<>(error, e.getStatusCode());

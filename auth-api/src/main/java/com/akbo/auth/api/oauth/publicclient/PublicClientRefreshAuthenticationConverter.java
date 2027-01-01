@@ -9,7 +9,7 @@ import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.security.web.authentication.AuthenticationConverter;
-import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.util.StringUtils;
 
@@ -31,12 +31,13 @@ public class PublicClientRefreshAuthenticationConverter implements Authenticatio
     public PublicClientRefreshAuthenticationConverter(
             final AuthorizationServerSettings authorizationServerSettings) {
         this.tokenEndpointMatcher =
-                new AntPathRequestMatcher(
-                        authorizationServerSettings.getTokenEndpoint(), HttpMethod.POST.name());
+                PathPatternRequestMatcher.withDefaults()
+                        .matcher(HttpMethod.POST, authorizationServerSettings.getTokenEndpoint());
         this.revocationEndpointMatcher =
-                new AntPathRequestMatcher(
-                        authorizationServerSettings.getTokenRevocationEndpoint(),
-                        HttpMethod.POST.name());
+                PathPatternRequestMatcher.withDefaults()
+                        .matcher(
+                                HttpMethod.POST,
+                                authorizationServerSettings.getTokenRevocationEndpoint());
     }
 
     @Override

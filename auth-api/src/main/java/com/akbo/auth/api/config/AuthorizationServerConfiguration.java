@@ -3,12 +3,14 @@ package com.akbo.auth.api.config;
 import com.akbo.auth.api.oauth.ClientAudiences;
 import com.akbo.auth.api.oauth.ClientSubjects;
 import com.akbo.auth.api.oauth.oidc.AccountUserInfoMapper;
+import com.akbo.auth.api.oauth.oidc.SessionAuthTimeTokenGenerator;
 import com.akbo.auth.api.oauth.password.OAuth2PasswordAuthenticationProvider;
 import com.akbo.auth.api.oauth.password.PasswordAuthenticationConverter;
 import com.akbo.auth.api.oauth.publicclient.PublicClientRefreshAuthenticationConverter;
 import com.akbo.auth.api.oauth.publicclient.PublicClientRefreshAuthenticationProvider;
 import com.akbo.auth.api.oauth.publicclient.PublicClientRefreshTokenGenerator;
 import com.akbo.auth.api.security.AuthorizePromptFilter;
+import com.akbo.auth.api.security.BearerChallengeEntryPoint;
 import com.akbo.auth.api.security.DirectVisitFilter;
 import com.akbo.auth.api.security.ExpiredLoginSessionFilter;
 import com.akbo.auth.api.security.SignedOutPageHandler;
@@ -30,6 +32,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.OAuth2AuthorizationServerConfiguration;
 import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
@@ -50,8 +53,6 @@ import org.springframework.security.oauth2.server.authorization.OAuth2Authorizat
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.client.JdbcRegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
-import org.springframework.security.oauth2.server.authorization.config.annotation.web.configuration.OAuth2AuthorizationServerConfiguration;
-import org.springframework.security.oauth2.server.authorization.config.annotation.web.configurers.OAuth2AuthorizationServerConfigurer;
 import org.springframework.security.oauth2.server.authorization.oidc.OidcProviderConfiguration;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.security.oauth2.server.authorization.token.DelegatingOAuth2TokenGenerator;
@@ -60,7 +61,6 @@ import org.springframework.security.oauth2.server.authorization.token.JwtGenerat
 import org.springframework.security.oauth2.server.authorization.token.OAuth2AccessTokenGenerator;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenGenerator;
-import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.AuthenticationEntryPoint;
@@ -72,7 +72,6 @@ import org.springframework.security.web.servlet.util.matcher.PathPatternRequestM
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
-import java.util.LinkedHashMap;
 import java.util.List;
 
 @Configuration
@@ -93,52 +92,59 @@ public class AuthorizationServerConfiguration {
             final UserService userService,
             @Value("${" + DirectVisitFilter.PROPERTY + "}") final String applicationSignInUrl)
             throws Exception {
-        OAuth2AuthorizationServerConfiguration.applyDefaultSecurity(http);
-        http.cors(Customizer.withDefaults());
-
-        // Register password grant converter and provider on the token endpoint
-        OAuth2AuthorizationServerConfigurer authorizationServerConfigurer =
-                http.getConfigurer(OAuth2AuthorizationServerConfigurer.class);
-        if (authorizationServerConfigurer != null) {
-            authorizationServerConfigurer.tokenEndpoint(
-                    tokenEndpoint ->
-                            tokenEndpoint
-                                    .accessTokenRequestConverter(
-                                            new PasswordAuthenticationConverter())
-                                    .authenticationProvider(passwordAuthenticationProvider));
-            // Public (mobile) clients refresh and revoke tokens with client_id only
-            authorizationServerConfigurer.clientAuthentication(
-                    clientAuthentication ->
-                            clientAuthentication
-                                    .authenticationConverter(
-                                            new PublicClientRefreshAuthenticationConverter(
-                                                    authorizationServerSettings))
-                                    .authenticationProvider(
-                                            new PublicClientRefreshAuthenticationProvider(
-                                                    registeredClientRepository)));
-            // OpenID Provider: discovery, ID tokens for openid requests, userinfo and
-            // RP-initiated logout (end-session). Dynamic client registration stays disabled.
-            authorizationServerConfigurer.oidc(
-                    oidc ->
-                            oidc.providerConfigurationEndpoint(
-                                            endpoint ->
-                                                    endpoint.providerConfigurationCustomizer(
-                                                            AuthorizationServerConfiguration
-                                                                    ::advertiseScopes))
-                                    .logoutEndpoint(
-                                            endpoint -> {
-                                                if (!applicationSignInUrl.isBlank()) {
-                                                    endpoint.logoutResponseHandler(
-                                                            new SignedOutPageHandler());
-                                                }
-                                            })
-                                    .userInfoEndpoint(
-                                            userInfo ->
-                                                    userInfo.userInfoMapper(
-                                                            new AccountUserInfoMapper(
-                                                                    userService,
-                                                                    registeredClientRepository))));
-        }
+        http.oauth2AuthorizationServer(
+                        authorizationServer -> {
+                            http.securityMatcher(authorizationServer.getEndpointsMatcher());
+                            // Since Spring Security 7 the device endpoints are only served when
+                            // asked for
+                            authorizationServer.deviceAuthorizationEndpoint(
+                                    Customizer.withDefaults());
+                            // Register password grant converter and provider on the token endpoint
+                            authorizationServer.tokenEndpoint(
+                                    tokenEndpoint ->
+                                            tokenEndpoint
+                                                    .accessTokenRequestConverter(
+                                                            new PasswordAuthenticationConverter())
+                                                    .authenticationProvider(
+                                                            passwordAuthenticationProvider));
+                            // Public (mobile) clients refresh and revoke tokens with client_id only
+                            authorizationServer.clientAuthentication(
+                                    clientAuthentication ->
+                                            clientAuthentication
+                                                    .authenticationConverter(
+                                                            new PublicClientRefreshAuthenticationConverter(
+                                                                    authorizationServerSettings))
+                                                    .authenticationProvider(
+                                                            new PublicClientRefreshAuthenticationProvider(
+                                                                    registeredClientRepository)));
+                            // OpenID Provider: discovery, ID tokens for openid requests, userinfo
+                            // and RP-initiated logout (end-session). Dynamic client registration
+                            // stays disabled.
+                            authorizationServer.oidc(
+                                    oidc ->
+                                            oidc.providerConfigurationEndpoint(
+                                                            endpoint ->
+                                                                    endpoint
+                                                                            .providerConfigurationCustomizer(
+                                                                                    AuthorizationServerConfiguration
+                                                                                            ::advertiseScopes))
+                                                    .logoutEndpoint(
+                                                            endpoint -> {
+                                                                if (!applicationSignInUrl
+                                                                        .isBlank()) {
+                                                                    endpoint.logoutResponseHandler(
+                                                                            new SignedOutPageHandler());
+                                                                }
+                                                            })
+                                                    .userInfoEndpoint(
+                                                            userInfo ->
+                                                                    userInfo.userInfoMapper(
+                                                                            new AccountUserInfoMapper(
+                                                                                    userService,
+                                                                                    registeredClientRepository))));
+                        })
+                .authorizeHttpRequests(requests -> requests.anyRequest().authenticated())
+                .cors(Customizer.withDefaults());
 
         // The userinfo endpoint authenticates the caller with its access token. Bearer tokens
         // are read only on userinfo, so an access token never authenticates any other endpoint
@@ -178,8 +184,7 @@ public class AuthorizationServerConfiguration {
         http.exceptionHandling(
                 exceptions ->
                         exceptions.defaultAuthenticationEntryPointFor(
-                                new LoginUrlAuthenticationEntryPoint("/login"),
-                                createHtmlRequestMatcher()));
+                                loginPage(), createHtmlRequestMatcher()));
 
         return http.build();
     }
@@ -225,7 +230,9 @@ public class AuthorizationServerConfiguration {
                 });
         final OAuth2AccessTokenGenerator accessTokenGenerator = new OAuth2AccessTokenGenerator();
         return new DelegatingOAuth2TokenGenerator(
-                jwtGenerator, accessTokenGenerator, new PublicClientRefreshTokenGenerator());
+                new SessionAuthTimeTokenGenerator<>(jwtGenerator),
+                accessTokenGenerator,
+                new PublicClientRefreshTokenGenerator());
     }
 
     @Bean
@@ -328,14 +335,19 @@ public class AuthorizationServerConfiguration {
     }
 
     private static AuthenticationEntryPoint userInfoEntryPoint(final String userInfoEndpoint) {
-        final LinkedHashMap<RequestMatcher, AuthenticationEntryPoint> entryPoints =
-                new LinkedHashMap<>();
-        entryPoints.put(
-                PathPatternRequestMatcher.withDefaults().matcher(userInfoEndpoint),
-                new BearerTokenAuthenticationEntryPoint());
-        final DelegatingAuthenticationEntryPoint entryPoint =
-                new DelegatingAuthenticationEntryPoint(entryPoints);
-        entryPoint.setDefaultEntryPoint(new LoginUrlAuthenticationEntryPoint("/login"));
+        return DelegatingAuthenticationEntryPoint.builder()
+                .addEntryPointFor(
+                        new BearerChallengeEntryPoint(),
+                        PathPatternRequestMatcher.withDefaults().matcher(userInfoEndpoint))
+                .defaultEntryPoint(loginPage())
+                .build();
+    }
+
+    private static LoginUrlAuthenticationEntryPoint loginPage() {
+        final LoginUrlAuthenticationEntryPoint entryPoint =
+                new LoginUrlAuthenticationEntryPoint("/login");
+        // Redirects keep naming the full URL; Spring Security 7 would send only the path
+        entryPoint.setFavorRelativeUris(false);
         return entryPoint;
     }
 

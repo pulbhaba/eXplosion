@@ -9,9 +9,8 @@ import com.akbo.auth.api.service.impl.FederatedIdentityOAuth2UserService;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserRequest;
@@ -19,6 +18,7 @@ import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
@@ -37,7 +37,7 @@ public class SocialLoginConfigTest {
     @Autowired(required = false)
     private FederatedIdentityOAuth2UserService federatedIdentityOAuth2UserService;
 
-    @MockBean private ClientRegistrationRepository clientRegistrationRepository;
+    @MockitoBean private ClientRegistrationRepository clientRegistrationRepository;
 
     @Test
     @Disabled("Disabled until correct OAuth2 URLs are provided")

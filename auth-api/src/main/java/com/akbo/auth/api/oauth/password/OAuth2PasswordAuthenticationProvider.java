@@ -3,6 +3,7 @@ package com.akbo.auth.api.oauth.password;
 import com.akbo.auth.api.oauth.AccountNameClaim;
 import com.akbo.auth.api.oauth.ClientAudiences;
 import com.akbo.auth.api.oauth.ClientSubjects;
+import com.akbo.auth.api.security.FactorAuthorities;
 import com.akbo.auth.api.security.mfa.MfaCodeVerifier;
 import com.akbo.auth.dao.entity.User;
 import com.akbo.auth.dao.repository.UserRepository;
@@ -186,11 +187,10 @@ public class OAuth2PasswordAuthenticationProvider implements AuthenticationProvi
         }
 
         // Build authorization
-        @SuppressWarnings("deprecation")
         OAuth2Authorization.Builder authorizationBuilder =
                 OAuth2Authorization.withRegisteredClient(registeredClient)
                         .principalName(userAuth.getName())
-                        .authorizationGrantType(AuthorizationGrantType.PASSWORD)
+                        .authorizationGrantType(OAuth2PasswordAuthenticationToken.PASSWORD)
                         .authorizedScopes(authorizedScopes)
                         // The refresh-token grant rebuilds the access token from this attribute
                         .attribute(Principal.class.getName(), toStoredPrincipal(userAuth))
@@ -215,8 +215,9 @@ public class OAuth2PasswordAuthenticationProvider implements AuthenticationProvi
      */
     private Authentication authenticateResourceOwner(final String username, final String password) {
         try {
-            return authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(username, password));
+            return FactorAuthorities.remove(
+                    authenticationManager.authenticate(
+                            new UsernamePasswordAuthenticationToken(username, password)));
         } catch (InternalAuthenticationServiceException ex) {
             // Not a refusal of the credentials (for example the database is unreachable)
             throw ex;

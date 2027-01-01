@@ -7,16 +7,6 @@
 # apply. See docs/12_Security_Scanning_v1.md.
 #
 # The 2026-12-20 dependency baseline was cleared by the Spring Boot 3.5 upgrade
-# (#59). The remaining entries are fixed only in Spring Framework 7, which needs
-# a Spring Boot 4 migration; Spring Framework 6.2.19 is the latest 6.2 release.
-vulnerabilities:
-  - id: CVE-2026-47884
-    purls:
-      - pkg:maven/org.springframework/spring-webmvc@6.2.19
-    expired_at: 2027-03-31
-    statement: "Fixed only in Spring Framework 7 (Boot 4 migration). Not reachable: the service does not use XsltView or any XSLT view rendering (#59)."
-  - id: CVE-2026-47890
-    purls:
-      - pkg:maven/org.springframework/spring-webmvc@6.2.19
-    expired_at: 2027-03-31
-    statement: "Fixed only in Spring Framework 7 (Boot 4 migration). Not reachable: the service has no Server-Sent Events endpoints or view fragment rendering (#59)."
+# (#59), and the findings fixed only in Spring Framework 7 by the Spring Boot 4
+# upgrade.
+vulnerabilities: []

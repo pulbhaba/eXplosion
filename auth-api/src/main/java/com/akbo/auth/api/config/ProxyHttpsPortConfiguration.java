@@ -1,15 +1,16 @@
 package com.akbo.auth.api.config;
 
 import lombok.extern.slf4j.Slf4j;
+import org.apache.catalina.Server;
 import org.apache.catalina.valves.RemoteIpValve;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory;
+import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.Ordered;
 
 import java.net.URI;
+import java.util.Arrays;
 
 /**
  * Keeps the issuer's public HTTPS port on requests that a trusted proxy forwards as HTTPS.
@@ -33,7 +34,9 @@ public class ProxyHttpsPortConfiguration {
     @Bean
     public WebServerFactoryCustomizer<TomcatServletWebServerFactory> proxyHttpsPortCustomizer(
             @Value("${app.auth.issuer:http://localhost:8080}") final String issuer) {
-        return new IssuerHttpsPortCustomizer(issuerHttpsPort(issuer));
+        final int httpsPort = issuerHttpsPort(issuer);
+        // Server customizers run after Spring Boot has added the remote IP valve
+        return factory -> factory.addServerCustomizers(server -> useHttpsPort(server, httpsPort));
     }
 
     /** The issuer's explicit port when it is an {@code https} URL, else -1. */
@@ -46,36 +49,20 @@ public class ProxyHttpsPortConfiguration {
         }
     }
 
-    /** Runs after Spring Boot's own customizer, which adds the remote IP valve. */
-    static final class IssuerHttpsPortCustomizer
-            implements WebServerFactoryCustomizer<TomcatServletWebServerFactory>, Ordered {
-
-        private final int httpsPort;
-
-        IssuerHttpsPortCustomizer(final int httpsPort) {
-            this.httpsPort = httpsPort;
+    private static void useHttpsPort(final Server server, final int httpsPort) {
+        if (httpsPort <= 0) {
+            return;
         }
-
-        @Override
-        public void customize(final TomcatServletWebServerFactory factory) {
-            if (httpsPort <= 0) {
-                return;
-            }
-            factory.getEngineValves().stream()
-                    .filter(RemoteIpValve.class::isInstance)
-                    .map(RemoteIpValve.class::cast)
-                    .forEach(
-                            valve -> {
-                                valve.setHttpsServerPort(httpsPort);
-                                log.info(
-                                        "Requests forwarded as HTTPS use the issuer port {}.",
-                                        httpsPort);
-                            });
-        }
-
-        @Override
-        public int getOrder() {
-            return Ordered.LOWEST_PRECEDENCE;
-        }
+        Arrays.stream(server.findServices())
+                .flatMap(service -> Arrays.stream(service.getContainer().getPipeline().getValves()))
+                .filter(RemoteIpValve.class::isInstance)
+                .map(RemoteIpValve.class::cast)
+                .forEach(
+                        valve -> {
+                            valve.setHttpsServerPort(httpsPort);
+                            log.info(
+                                    "Requests forwarded as HTTPS use the issuer port {}.",
+                                    httpsPort);
+                        });
     }
 }

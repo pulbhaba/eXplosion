@@ -11,12 +11,11 @@ import com.akbo.auth.api.service.UserService;
 import com.akbo.auth.dto.AccountPasswordChangeDto;
 import com.akbo.auth.dto.Role;
 import com.akbo.auth.dto.UserDto;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.context.SecurityContext;
@@ -36,6 +35,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
+import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -58,7 +58,9 @@ import java.util.regex.Pattern;
  * over the same tables plays the other replica.
  */
 @SpringBootTest(
-        webEnvironment = SpringBootTest.WebEnvironment.MOCK,
+        // Without a real port Spring Boot takes the application for a WAR and ignores
+        // server.servlet.session.cookie
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         classes = com.akbo.auth.api.AuthApplication.class)
 @AutoConfigureMockMvc
 @TestPropertySource(locations = "classpath:application-test.properties")

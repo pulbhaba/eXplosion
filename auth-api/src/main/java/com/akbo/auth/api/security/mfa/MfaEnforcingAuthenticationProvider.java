@@ -1,5 +1,6 @@
 package com.akbo.auth.api.security.mfa;
 
+import com.akbo.auth.api.security.FactorAuthorities;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -24,7 +25,8 @@ public class MfaEnforcingAuthenticationProvider implements AuthenticationProvide
     @Override
     public Authentication authenticate(final Authentication authentication)
             throws AuthenticationException {
-        final Authentication result = delegate.authenticate(authentication);
+        final Authentication result =
+                FactorAuthorities.remove(delegate.authenticate(authentication));
         if (result != null && mfaCodeVerifier.isRequired(result.getName())) {
             // The provider manager erases credentials only from a successful result
             if (result instanceof CredentialsContainer container) {

@@ -19,9 +19,9 @@ import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.Session;
 import org.springframework.session.jdbc.JdbcIndexedSessionRepository;
 import org.testcontainers.DockerClientFactory;
-import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.mysql.MySQLContainer;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -97,8 +97,8 @@ class FlywayMigrationMySqlIntegrationTest {
     private static final int LARGER_THAN_BLOB = 100 * 1024;
 
     @Container
-    private static final MySQLContainer<?> MYSQL =
-            new MySQLContainer<>("mysql:8.0").withUsername("root").withPassword("test");
+    private static final MySQLContainer MYSQL =
+            new MySQLContainer("mysql:8.0").withUsername("root").withPassword("test");
 
     // The albedo profile outside dev has no development secret: the deployment supplies one
     private static final String[] ALBEDO_ARGS = {
@@ -295,6 +295,17 @@ class FlywayMigrationMySqlIntegrationTest {
         // The same for the verification links and linked identities of V8
         for (String foreignKey : V8_FOREIGN_KEYS) {
             jdbc(generated).execute(foreignKey);
+        }
+        // Hibernate 7 creates @CreationTimestamp and @UpdateTimestamp columns NOT NULL. The
+        // migrated columns stay nullable: older rows may have no value.
+        for (String table :
+                List.of("password_change_request", "role_update_requests", "user_mfa", "users")) {
+            jdbc(generated)
+                    .execute(
+                            "alter table "
+                                    + table
+                                    + " modify created_time datetime null,"
+                                    + " modify last_updated_time datetime null");
         }
         // Spring Session's own MySQL script (not entities) with the two widenings V6 makes
         for (String widening : SESSION_WIDENINGS) {

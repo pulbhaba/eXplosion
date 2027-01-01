@@ -294,7 +294,7 @@ flowchart LR
 The eXplosion service utilizes the following technologies:
 
 - **Java 17**: Core programming language.
-- **Spring Boot 3.5.x**: Primary framework.
+- **Spring Boot 4.2.x**: Primary framework.
 - **Spring Security & Spring Authorization Server**: For authentication and OAuth2/OIDC.
 - **MySQL 8.x**: Relational database for persistence.
 - **Hibernate / JPA**: Object-Relational Mapping.
