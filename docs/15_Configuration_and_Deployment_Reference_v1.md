@@ -557,11 +557,29 @@ aligned.
       run on a newer JDK (CI runs it on JDK 21) and still compiles and tests with the JDK 17 toolchain.
 - The container image (`auth-api/Dockerfile`) builds with `eclipse-temurin:17-jdk` and runs on
   `eclipse-temurin:17-jre-alpine`, with `apk upgrade` applied to pick up Alpine security fixes.
-- Spring Boot 3.5.x baseline. Notable implications compared to older Boot 2.x line:
-    - Jakarta namespace (`jakarta.*`) for JPA/Servlet APIs.
-    - Spring Authorization Server 1.5.x and Spring Security 6.5.x, versions managed by the Spring Boot BOM.
+- Spring Boot 4.2.x baseline, with Spring Framework 7.1, Spring Security 7.2 and Spring Session 4.2, versions managed
+  by the Spring Boot BOM:
+    - The Authorization Server is part of Spring Security and has no version of its own.
+    - JSON is read and written with Jackson 3 (`tools.jackson`). `spring.jackson.use-jackson2-defaults=true` keeps the
+      JSON format of earlier releases.
+    - Spring Boot 4 needs Gradle 8.14 or later; the wrapper uses 8.14.9.
     - MySQL driver artifact is `com.mysql:mysql-connector-j`.
 - Tested with Gradle Wrapper as included in the repo; prefer `./gradlew` over a local Gradle install.
+
+### Upgrade notes: Spring Boot 3.5 to 4.2
+
+- The upgrade brings Spring Framework 7.1, which fixes CVE-2026-59282, CVE-2026-47889 and CVE-2026-59313. Spring
+  Framework 6.2 has no open-source fix for them.
+- Endpoints, token formats, error responses and client settings stay the same. No database migration is needed.
+- `server.forward-headers-strategy` is now `server.request.header.forwarded.strategy`, and its value `native` is now
+  `web-server`. The service sets the new name. A deployment that sets the old name as well (for example with
+  `SERVER_FORWARD_HEADERS_STRATEGY`) does not start: rename it.
+- Framework defaults that changed are set back in `application.properties` and the security configuration: full URLs in
+  redirects, the challenges in `WWW-Authenticate`, the device authorization endpoints, the metrics of requests in
+  progress, and the JSON format. The protected resource metadata endpoint that Spring Security 7 adds is not served.
+- Refresh tokens and authorization codes issued by the previous release keep working.
+- Login sessions of the previous release are read where possible. A session attribute that cannot be read counts as
+  absent, so the user signs in again.
 
 ### Upgrade notes: Spring Boot 3.3 to 3.5 (#59)
 

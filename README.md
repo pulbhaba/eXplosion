@@ -13,7 +13,7 @@ them: registration, password reset, roles, two-step sign-in and administration. 
 authentication server and user store instead of a hosted identity service, and that prefer a small Spring Boot
 codebase they can read and extend over a large identity platform.
 
-The stack is Java 17, Spring Boot 3.5, Spring Security 6.5 and Spring Authorization Server 1.5, with MySQL 8 for
+The stack is Java 17, Spring Boot 4.2 and Spring Security 7.2 (with its Authorization Server), with MySQL 8 for
 storage and Flyway for schema migrations. eXplosion ships as a single executable JAR and a container image.
 
 ## Features

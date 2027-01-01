@@ -271,7 +271,7 @@ class AlbedoProfileTest {
                         .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
                         .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_POST)
                         .authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
-                        .authorizationGrantType(AuthorizationGrantType.PASSWORD)
+                        .authorizationGrantType(new AuthorizationGrantType("password"))
                         .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
                         .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
                         .tokenSettings(

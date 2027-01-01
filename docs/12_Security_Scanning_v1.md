@@ -84,13 +84,14 @@ Every exception must say why it is safe or where the fix is tracked.
   explains why the finding does not apply. Expired entries stop suppressing
   the finding, so the gate fails again until the issue is fixed or the
   exception is reviewed. The dependency baseline from when the scan was
-  introduced was cleared by the Spring Boot 3.5 upgrade (#59). The remaining
-  entries are `spring-webmvc` findings fixed only in Spring Framework 7 (a
-  Spring Boot 4 migration) that do not apply to this service.
-- **Version overrides**: `auth-api/build.gradle` raises `tomcat.version`,
-  `netty.version`, `jackson-bom.version`, and BouncyCastle above the Spring
-  Boot managed versions to pick up CVE fixes. Remove an override once the
-  managed version is at least as new.
+  introduced was cleared by the Spring Boot 3.5 upgrade (#59). The
+  `spring-webmvc` findings fixed only in Spring Framework 7 were cleared by the
+  Spring Boot 4 upgrade, so the file has no entries today.
+- **Version overrides**: `auth-api/build.gradle` raises Jackson 2
+  (`jackson-2-bom.version`) above the Spring Boot managed version to pick up
+  CVE fixes. Only the SendGrid and AWS libraries use Jackson 2. Remove the
+  override once the managed version is at least as new. BouncyCastle is pinned
+  there too, because Spring Boot does not manage it.
 - **OS packages**: the runtime stage of `auth-api/Dockerfile` runs
   `apk upgrade`, so Alpine fixes published after the base image was built are
   applied. Keep `infrastructure/docker/auth.Dockerfile` in step, or the

@@ -3,6 +3,7 @@ package com.akbo.auth.api.config;
 import static org.springframework.security.config.Customizer.withDefaults;
 import com.akbo.auth.api.oauth.AccountJwtAuthenticationConverter;
 import com.akbo.auth.api.oauth.AccountNameClaim;
+import com.akbo.auth.api.security.BearerChallengeEntryPoint;
 import com.akbo.auth.api.security.DirectVisitFilter;
 import com.akbo.auth.api.security.LoginPageQueryFilter;
 import com.akbo.auth.api.security.LoginPageResetLinkFilter;
@@ -16,9 +17,9 @@ import com.akbo.auth.api.service.impl.FederatedIdentityOAuth2UserService;
 import com.akbo.auth.dao.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
-import org.springframework.boot.actuate.health.HealthEndpoint;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.health.actuate.endpoint.HealthEndpoint;
+import org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -26,6 +27,7 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -35,10 +37,14 @@ import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.annotation.web.configurers.DefaultLoginPageConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolderStrategy;
+import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsPasswordService;
@@ -56,18 +62,26 @@ import org.springframework.security.oauth2.server.authorization.token.JwtEncodin
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.security.oauth2.server.resource.web.OAuth2ProtectedResourceMetadataFilter;
+import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.security.web.DefaultSecurityFilterChain;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
+import org.springframework.security.web.authentication.DelegatingAuthenticationEntryPoint;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.authentication.ui.DefaultLoginPageGeneratingFilter;
+import org.springframework.security.web.authentication.www.BasicAuthenticationEntryPoint;
 import org.springframework.security.web.context.DelegatingSecurityContextRepository;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestHeaderRequestMatcher;
 
 import java.time.Clock;
 import java.util.ArrayList;
@@ -118,10 +132,11 @@ public class BasicAuthWebSecurityConfiguration {
                 .cors(withDefaults())
                 .oauth2ResourceServer(
                         oauth2 ->
-                                oauth2.jwt(
-                                        jwt ->
-                                                jwt.jwtAuthenticationConverter(
-                                                        accountJwtAuthenticationConverter)));
+                                oauth2.authenticationEntryPoint(new BearerChallengeEntryPoint())
+                                        .jwt(
+                                                jwt ->
+                                                        jwt.jwtAuthenticationConverter(
+                                                                accountJwtAuthenticationConverter)));
         return http.build();
     }
 
@@ -161,8 +176,8 @@ public class BasicAuthWebSecurityConfiguration {
         // Basic is refused.
         UserDetailsService accounts =
                 username -> toPrincipal(userService.loadUserByUsername(username));
-        DaoAuthenticationProvider passwordProvider = new DaoAuthenticationProvider(passwordEncoder);
-        passwordProvider.setUserDetailsService(accounts);
+        DaoAuthenticationProvider passwordProvider = new DaoAuthenticationProvider(accounts);
+        passwordProvider.setPasswordEncoder(passwordEncoder);
         // A right password whose stored hash is outdated is re-encoded with the configured
         // algorithm; the principal stays the plain user type
         passwordProvider.setUserDetailsPasswordService(
@@ -221,22 +236,25 @@ public class BasicAuthWebSecurityConfiguration {
                                                                 HttpMethod.POST,
                                                                 "/password-reset/**"))))
                 .cors(withDefaults())
-                .httpBasic(withDefaults())
+                .httpBasic(basic -> basic.authenticationEntryPoint(basicChallenge()))
                 .formLogin(
                         form ->
                                 // Set on the filter, not with failureHandler(): that would make the
                                 // generated page stop answering /login?error, and the refused
                                 // request would then replace the one that sign-in returns to
                                 form.withObjectPostProcessor(
-                                        failureHandler(
-                                                new MfaLoginFailureHandler(
-                                                        mfaLoginFilter,
-                                                        // One message for every failure, so a
-                                                        // locked account is not given away
-                                                        (request, response, exception) ->
-                                                                response.sendRedirect(
-                                                                        request.getContextPath()
-                                                                                + "/login?error")))))
+                                                failureHandler(
+                                                        new MfaLoginFailureHandler(
+                                                                mfaLoginFilter,
+                                                                // One message for every failure, so
+                                                                // a locked account is not given
+                                                                // away
+                                                                (request, response, exception) ->
+                                                                        response.sendRedirect(
+                                                                                request
+                                                                                                .getContextPath()
+                                                                                        + "/login?error"))))
+                                        .withObjectPostProcessor(fullLoginPageUrl()))
                 // The second step of the hosted login, after the CSRF filter
                 .addFilterBefore(mfaLoginFilter, UsernamePasswordAuthenticationFilter.class)
                 // Track login sessions per account (in the shared session store, see
@@ -248,11 +266,14 @@ public class BasicAuthWebSecurityConfiguration {
                                         .expiredUrl("/login"))
                 .oauth2ResourceServer(
                         oauth2 ->
-                                oauth2.jwt(
-                                        jwt ->
-                                                jwt.jwtAuthenticationConverter(
-                                                        accountJwtAuthenticationConverter)));
+                                oauth2.authenticationEntryPoint(new BearerChallengeEntryPoint())
+                                        .jwt(
+                                                jwt ->
+                                                        jwt.jwtAuthenticationConverter(
+                                                                accountJwtAuthenticationConverter)));
 
+        http.getConfigurer(DefaultLoginPageConfigurer.class)
+                .withObjectPostProcessor(editableUsername());
         if (!applicationSignInUrl.isBlank()) {
             http.addFilterBefore(
                     new DirectVisitFilter(applicationSignInUrl),
@@ -272,7 +293,8 @@ public class BasicAuthWebSecurityConfiguration {
                 // An account with MFA takes the same second step after the social login
                 http.oauth2Login(
                         oauth2 ->
-                                oauth2.userInfoEndpoint(
+                                oauth2.withObjectPostProcessor(fullLoginPageUrl())
+                                        .userInfoEndpoint(
                                                 // OAuth 2.0 and OpenID Connect providers alike
                                                 // reach local accounts
                                                 userInfo ->
@@ -295,7 +317,60 @@ public class BasicAuthWebSecurityConfiguration {
             }
         }
 
-        return http.build();
+        return withoutResourceMetadata(http.build());
+    }
+
+    /**
+     * Spring Security 7 adds an endpoint with OAuth 2.0 protected resource metadata to every chain
+     * that accepts bearer tokens, and has no switch for it. This service does not publish it.
+     */
+    private static SecurityFilterChain withoutResourceMetadata(
+            final DefaultSecurityFilterChain chain) {
+        return new DefaultSecurityFilterChain(
+                chain.getRequestMatcher(),
+                chain.getFilters().stream()
+                        .filter(
+                                filter ->
+                                        !(filter instanceof OAuth2ProtectedResourceMetadataFilter))
+                        .toList());
+    }
+
+    /** The default challenge of HTTP Basic, without the charset that Spring Security 7.1 added. */
+    private static AuthenticationEntryPoint basicChallenge() {
+        final BasicAuthenticationEntryPoint challenge = new BasicAuthenticationEntryPoint();
+        challenge.setRealmName("Realm");
+        challenge.setCharset(null);
+        return DelegatingAuthenticationEntryPoint.builder()
+                .addEntryPointFor(
+                        new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
+                        new RequestHeaderRequestMatcher("X-Requested-With", "XMLHttpRequest"))
+                .defaultEntryPoint(challenge)
+                .build();
+    }
+
+    /**
+     * Spring Security 7 fixes the username on the login page to the signed-in account. The page
+     * stays as it was, so another account can sign in.
+     */
+    private static ObjectPostProcessor<DefaultLoginPageGeneratingFilter> editableUsername() {
+        return new ObjectPostProcessor<>() {
+            @Override
+            public <O extends DefaultLoginPageGeneratingFilter> O postProcess(final O page) {
+                page.setSecurityContextHolderStrategy(new NobodySignedIn());
+                return page;
+            }
+        };
+    }
+
+    /** Redirects to the login page keep naming the full URL; Spring Security 7 sends the path. */
+    private static ObjectPostProcessor<LoginUrlAuthenticationEntryPoint> fullLoginPageUrl() {
+        return new ObjectPostProcessor<>() {
+            @Override
+            public <O extends LoginUrlAuthenticationEntryPoint> O postProcess(final O entryPoint) {
+                entryPoint.setFavorRelativeUris(false);
+                return entryPoint;
+            }
+        };
     }
 
     private static ObjectPostProcessor<UsernamePasswordAuthenticationFilter> failureHandler(
@@ -432,5 +507,28 @@ public class BasicAuthWebSecurityConfiguration {
                     new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT));
         }
         return account;
+    }
+
+    private static final class NobodySignedIn implements SecurityContextHolderStrategy {
+
+        @Override
+        public SecurityContext getContext() {
+            return createEmptyContext();
+        }
+
+        @Override
+        public SecurityContext createEmptyContext() {
+            return new SecurityContextImpl();
+        }
+
+        @Override
+        public void setContext(final SecurityContext context) {
+            // Never holds a context
+        }
+
+        @Override
+        public void clearContext() {
+            // Never holds a context
+        }
     }
 }

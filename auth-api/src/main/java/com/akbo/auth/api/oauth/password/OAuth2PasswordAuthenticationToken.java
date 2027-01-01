@@ -11,6 +11,9 @@ import java.util.Map;
 /** Authentication token representing the Resource Owner Password Credentials grant request. */
 public class OAuth2PasswordAuthenticationToken extends OAuth2AuthorizationGrantAuthenticationToken {
 
+    /** The framework no longer defines this grant type; the value is the same as before. */
+    public static final AuthorizationGrantType PASSWORD = new AuthorizationGrantType("password");
+
     private final Authentication clientPrincipal;
 
     /**
@@ -20,7 +23,7 @@ public class OAuth2PasswordAuthenticationToken extends OAuth2AuthorizationGrantA
 
     public OAuth2PasswordAuthenticationToken(
             Authentication clientPrincipal, Map<String, Object> additionalParameters) {
-        super(new AuthorizationGrantType("password"), clientPrincipal, additionalParameters);
+        super(PASSWORD, clientPrincipal, additionalParameters);
         this.clientPrincipal = clientPrincipal;
     }
 
