@@ -50,9 +50,10 @@ This needs a local MySQL server with the `auth` database (see Prerequisites).
 The local Docker Compose stack lives in the
 [`albedo-infrastructure`](https://github.com/pulbhaba/albedo-infrastructure)
 repository, so this repository has no Compose file of its own. The stack runs
-MySQL, auth-api, novels-api, and the frontend. It builds auth-api from
-`auth-api/Dockerfile` in the sibling `backend/auth` checkout, so keep the
-workspace layout with `infrastructure/` and `backend/auth/` side by side.
+MySQL, auth-api, novels-api, and the frontend. It runs the eXplosion release
+pinned in the [albedo-auth](https://github.com/pulbhaba/albedo-auth) overlay, not
+this source. The albedo-infrastructure README shows how to point it at a source
+checkout.
 
 From the workspace root:
 
@@ -87,8 +88,10 @@ docker compose up --build -d
   the first start at `/app/data/jwt-signing-key.pem` and keeps it in the
   `auth-data` volume, so tokens stay valid when the container is recreated.
   `docker compose down --volumes` deletes the database and the key.
-- To rebuild auth-api after changing code here, run
-  `docker compose up --build -d auth-api` from `infrastructure/`.
+- To try code changed here, first point auth-api at this checkout with the
+  `docker-compose.override.yml` from the albedo-infrastructure README, then run
+  `docker compose up --build -d auth-api` from `infrastructure/`. Without the
+  override, that command builds the pinned release again.
 
 Smoke check, with the default `AUTH_HOST_PORT=8080`:
 
